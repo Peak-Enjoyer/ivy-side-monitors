@@ -1,7 +1,10 @@
 IVY SIDE MONITORS
 =================
 
-Version 3.6.2
+Version 4.0.0
+
+New in 4.0: a new window with 34 themes, zoom, search, and parts you can pull
+to the size you like.
 
 New in 3.6: IVY Gear, software for the Inphic IN9 mouse.
 
