@@ -1,7 +1,9 @@
 IVY SIDE MONITORS
 =================
 
-Version 3.4.1
+Version 3.5.0
+
+New in 3.5: IVY Halo, the LED strip in the room, from the PC (Bluetooth).
 
 New in 3.3: Alt+W is remembered with each sync preset.
 
@@ -16,7 +18,7 @@ Screen ambience: the monitors next to the main one glow in its colors, so
 a game seems to go on past the edge of the screen. It can start by itself
 when something is full screen on the main monitor.
 
-Side Monitors is a part of IVY Toolbox. The four apps are one program with one
+Side Monitors is a part of IVY Toolbox. The apps are one program with one
 home screen. This project has the whole program, so it can be built and
 installed on its own.
 
