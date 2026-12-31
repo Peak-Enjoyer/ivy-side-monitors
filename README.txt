@@ -1,0 +1,76 @@
+IVY SIDE MONITORS
+=================
+
+Version 2.0.0
+
+
+WHAT IT IS
+----------
+
+Screen ambience: the monitors next to the main one glow in its colors, so
+a game seems to go on past the edge of the screen. It can start by itself
+when something is full screen on the main monitor.
+
+Side Monitors is a part of IVY Toolbox. The three apps are one program with one
+home screen. This project has the whole program, so it can be built and
+installed on its own.
+
+
+WHAT YOU NEED FIRST
+-------------------
+
+  - Windows 11 (that is what it was made and tested on)
+  - two or more monitors
+
+
+HOW TO INSTALL
+--------------
+
+  1. On GitHub, open this project, click "Releases" on the right and
+     download the .zip file of the newest version.
+  2. Unzip it into a folder where it can stay, for example
+     Documents\IVY Toolbox. Keep all the files together.
+  3. Open "IVY Toolbox.exe". Windows may warn about an unknown program,
+     because it is home-made and not signed.
+  4. Pick Side Monitors on the home screen.
+
+Your settings are kept in the folder app\data (in the zip: data), next to
+the program.
+
+
+HOW TO USE IT
+-------------
+
+  Alt+W switches it on and off (you can change the key).
+  Choose whether it is off, always on, or only on while something is full
+  screen. You can also set brightness, vividness, smoothness and how far
+  the glow spreads, and leave a monitor out.
+
+
+UPDATE
+------
+
+Close the program (right-click its icon next to the clock, then quit).
+Copy the new files over the old ones, but keep your "data" folder.
+
+
+REMOVE
+------
+
+Switch off "start with Windows" in the program, close it and delete its
+folder. If you let it read the CPU temperature, press "Stop reading the
+temperature" in the program first: that removes the helper.
+
+
+WHAT IS IN THIS PROJECT
+-----------------------
+
+  The files that belong to Side Monitors itself:
+    src\side.rs      the glow on the other monitors
+    src\capture.rs   reads the colors of the main monitor
+  The rest is shared by the three apps. TECHNICAL.md has the details.
+
+  To build it yourself: install Rust (https://rustup.rs), then run
+      cargo build --release --bin ivy_light --bin ivy_heat
+  and copy target\release\ivy_light.exe to app\IVY Toolbox.exe and
+  target\release\ivy_heat.exe to app\IVY Light Temperature.exe.
