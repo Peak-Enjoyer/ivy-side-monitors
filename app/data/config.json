@@ -1,5 +1,5 @@
 {
-  "mode": "sync",
+  "mode": "load",
   "on": true,
   "brightness": 100.0,
   "modes": {
@@ -13,9 +13,9 @@
     },
     "sync": {
       "vals": {
-        "depth": 75.0,
-        "vivid": 40.0,
-        "smooth": 30.0
+        "smooth": 25.0,
+        "depth": 35.0,
+        "vivid": 100.0
       },
       "colors": []
     },
@@ -27,15 +27,18 @@
     },
     "load": {
       "vals": {
-        "left": 1.0,
+        "ggreen": 50.0,
+        "left": 0.0,
+        "base": 0.0,
         "cred": 85.0,
-        "right": 7.0
+        "gred": 75.0,
+        "right": 0.0
       },
       "colors": [
         "#ff0000",
-        "#ffae00",
-        "#00e0a0",
-        "#ffc400",
+        "#ff0000",
+        "#00c6e0",
+        "#ffd500",
         "#ff1f3d"
       ]
     },
