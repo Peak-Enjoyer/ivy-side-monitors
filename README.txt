@@ -1,7 +1,9 @@
 IVY SIDE MONITORS
 =================
 
-Version 3.5.0
+Version 3.6.0
+
+New in 3.6: IVY Gear, software for the Inphic IN9 mouse.
 
 New in 3.5: IVY Halo, the LED strip in the room, from the PC (Bluetooth).
 
