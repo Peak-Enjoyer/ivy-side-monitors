@@ -1,10 +1,9 @@
 IVY SIDE MONITORS
 =================
 
-Version 3.2.0
+Version 3.3.0
 
-New in 3.2: Alt+X lays the same glow over the main monitor. While a sync
-preset with an effect of its own runs, the glow is in its colors.
+New in 3.3: Alt+W is remembered with each sync preset.
 
 The whole IVY Toolbox is included, so this version also has IVY Glow (the
 RGB lights inside the PC) and the Sync Presets tab.
