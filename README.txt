@@ -1,7 +1,7 @@
 IVY SIDE MONITORS
 =================
 
-Version 3.6.0
+Version 3.6.1
 
 New in 3.6: IVY Gear, software for the Inphic IN9 mouse.
 
