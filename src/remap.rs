@@ -602,7 +602,13 @@ fn carry_out(list: Vec<Out>) {
             }
             Out::End(k) => DOWN[k].store(false, Relaxed),
             Out::Layer(n) => STATE.lock().unwrap().layer = n,
-            Out::WayOut => STATE.lock().unwrap().out = true,
+            Out::WayOut => {
+                STATE.lock().unwrap().out = true;
+                // To be heard, whatever is in front.
+                unsafe {
+                    let _ = windows::Win32::System::Diagnostics::Debug::MessageBeep(windows::Win32::UI::WindowsAndMessaging::MB_ICONASTERISK);
+                }
+            }
         }
     }
 }
@@ -627,13 +633,16 @@ fn with_machine(f: impl FnOnce(&mut Machine, u64) -> bool) -> bool {
     eaten
 }
 
+/// Marks what the test types, so it counts like a real key.
+const TAG: usize = 0x1F1;
+
 unsafe extern "system" fn hook(code: i32, wp: windows::Win32::Foundation::WPARAM, lp: windows::Win32::Foundation::LPARAM) -> windows::Win32::Foundation::LRESULT {
     use windows::Win32::Foundation::LRESULT;
     use windows::Win32::UI::WindowsAndMessaging::*;
     if code == HC_ACTION as i32 {
         let k = &*(lp.0 as *const KBDLLHOOKSTRUCT);
         // What programs type, this one included, stays as it is.
-        if !k.flags.contains(LLKHF_INJECTED) {
+        if !k.flags.contains(LLKHF_INJECTED) || cfg!(test) && k.dwExtraInfo == TAG {
             let down = !k.flags.contains(LLKHF_UP);
             let eaten = if k.scanCode == 0x21D {
                 MACHINE.with_borrow_mut(|m| m.made_up_ctrl(down))
@@ -967,6 +976,76 @@ mod tests {
         let mut p = Profile { layers: vec![], ..Default::default() };
         p.tidy(0);
         assert!(p.layers.len() == 1 && p.lost().is_empty() && Plan::of(Some(&p), None).is_empty());
+    }
+    /// What the settings of this copy lead to: `-- --ignored --nocapture my_plan`
+    #[test]
+    #[ignore]
+    fn my_plan() {
+        let c: crate::config::Config = serde_json::from_slice(&std::fs::read("app/data/config.json").unwrap()).unwrap();
+        let k = &c.keyboard;
+        // As the page sends it back.
+        let v = serde_json::to_value(k).unwrap();
+        println!("comes back whole: {:?}", serde_json::from_value::<crate::keyboard::KeyboardCfg>(v).map(|b| b == *k));
+        for (i, l) in Plan::of(k.profiles.get(k.profile), None).layers.iter().enumerate() {
+            l.iter().enumerate().filter_map(|(n, j)| Some((KEYS[n].code, j.as_ref()?))).for_each(|j| println!("layer {i}: {j:?}"));
+        }
+    }
+    /// Watches how P, Page Up, Esc and what becomes of them (Win, E, volume) arrive, for a minute or until
+    /// the file in IVY_STOP is there. Nothing else is looked at.
+    #[test]
+    #[ignore]
+    fn how_keys_arrive() {
+        use windows::Win32::Foundation::*;
+        use windows::Win32::UI::WindowsAndMessaging::*;
+        static SEEN: Mutex<Vec<String>> = Mutex::new(vec![]);
+        unsafe extern "system" fn ear(code: i32, wp: WPARAM, lp: LPARAM) -> LRESULT {
+            let k = &*(lp.0 as *const KBDLLHOOKSTRUCT);
+            if code == 0 {
+                let name = match (k.scanCode, k.flags.contains(LLKHF_EXTENDED), k.vkCode) { (0x19, false, _) => "P", (0x49, true, _) => "PgUp", (0x01, false, _) => "Esc", (0x5B, true, _) => "Win", (_, _, 0xAF) => "louder", (0x12, false, _) if k.flags.contains(LLKHF_INJECTED) => "E typed by a program", _ => "" };
+                if !name.is_empty() {
+                    SEEN.lock().unwrap().push(format!("{name} flags {:02x} scan {:x} vk {:x} extra {:x} front {:?}", k.flags.0, k.scanCode, k.vkCode, k.dwExtraInfo, gear::in_front()));
+                }
+            }
+            CallNextHookEx(None, code, wp, lp)
+        }
+        let stop = std::env::var("IVY_STOP").unwrap();
+        unsafe {
+            let h = SetWindowsHookExW(WH_KEYBOARD_LL, Some(ear), None, 0).unwrap();
+            SetTimer(None, 0, 200, None);
+            let (t, mut m) = (now(), MSG::default());
+            while GetMessageW(&mut m, None, 0, 0).as_bool() && now() - t < 100_000 && !std::path::Path::new(&stop).exists() {}
+            let _ = UnhookWindowsHookEx(h);
+        }
+        let mut last = (String::new(), 0);
+        for s in SEEN.lock().unwrap().iter().chain([&String::new()]) {
+            if *s == last.0 { last.1 += 1; continue; }
+            if last.1 > 0 { println!("seen {}x {}", last.1, last.0); }
+            last = (s.clone(), 1);
+        }
+    }
+    /// The real listener in the real Windows: Scroll Lock is made into Shift, which disturbs nobody.
+    /// `cargo test --lib -- --ignored --nocapture real_listener`
+    #[test]
+    #[ignore]
+    fn real_listener() {
+        use windows::Win32::UI::Input::KeyboardAndMouse::*;
+        let press = |scan: u16, down: bool| unsafe {
+            let ki = KEYBDINPUT { wScan: scan, dwFlags: if down { KEYEVENTF_SCANCODE } else { KEYEVENTF_SCANCODE | KEYEVENTF_KEYUP }, dwExtraInfo: TAG, ..Default::default() };
+            SendInput(&[INPUT { r#type: INPUT_KEYBOARD, Anonymous: INPUT_0 { ki } }], std::mem::size_of::<INPUT>() as i32);
+            std::thread::sleep(std::time::Duration::from_millis(60));
+        };
+        let is = |vk: VIRTUAL_KEY| unsafe { GetAsyncKeyState(vk.0 as i32) < 0 };
+        let p = profile(&[&[("ScrollLock", only(does("keys", "ShiftLeft")))]]);
+        set(Plan::of(Some(&p), None));
+        std::thread::sleep(std::time::Duration::from_millis(500));
+        println!("listens: {}", STATE.lock().unwrap().listens);
+        press(0x46, true);
+        println!("down: shift {} scroll {}", is(VK_LSHIFT), is(VK_SCROLL));
+        press(0x46, false);
+        println!("up: shift {} scroll {}", is(VK_LSHIFT), is(VK_SCROLL));
+        set(Plan::default());
+        std::thread::sleep(std::time::Duration::from_millis(300));
+        println!("listens: {}", STATE.lock().unwrap().listens);
     }
     #[test]
     fn keys_are_known_by_their_place() {

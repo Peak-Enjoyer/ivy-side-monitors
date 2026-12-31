@@ -210,12 +210,18 @@ notes about this model and was confirmed on the user's keyboard on 2026-12-31.
 
 - `src/keyboard.rs`: settings, a color for every key (inside the light engine), and the thread that sends. Effects run on the
   strip's layout and each key takes the color of the strip's place above it; flames, rain, snow and the equalizer are drawn for the keys.
+- **Every `0B` makes the keyboard blink**, even the same picture again (seen by the user on 2026-12-31 with `board_flicker`).
+  So the keys stand still: `Show::stand` makes one picture out of the colors of an effect and sends another only when something
+  else is to be shown; the screen and temperatures go along every ten seconds at most. `moving` sends three a second all the same.
 - Mode 19 is set once, then only `0B` goes out. The report the keyboard had before is `keyboard.own` and goes back when the
   program ends. If the mode is another one twice in a row, somebody used the Fn keys: hands off until something is set here.
 - `src/remap.rs`: what keys do. `Machine` decides without Windows, so the tests try everything, also at random.
   A low-level keyboard hook feeds it, only while a key is changed or game mode is on; keys typed by programs pass.
   Nothing typed is kept. Esc for five seconds switches it all off (`WAY_OUT`).
-- The wireless receiver (`25A7:FA70`) has no channel for any of this. Direction, sleep time and battery are not known.
+- The keyboard remembers palette and speed for each of its effects: a `0A` that changes the effect brings the remembered ones
+  back, so it is sent again until the answer matches (three times at most).
+- The wireless receiver (`25A7:FA70`) has no channel for any of this: one feature report of 7 bytes on `FF02:0002` and one input
+  on `FF01:0000`, both described nowhere (searched again on 2026-12-31). **Nothing is ever sent to it.** Changed keys work with it. Direction, sleep time and battery are not known.
 - `cargo test --lib -- --ignored --nocapture board_reads` only asks; `board_shows` (needs `IVY_STOP`) and `board_speed` show colors
   and put the light back.
 
