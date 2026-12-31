@@ -1,7 +1,7 @@
 IVY SIDE MONITORS
 =================
 
-Version 3.3.0
+Version 3.3.1
 
 New in 3.3: Alt+W is remembered with each sync preset.
 
