@@ -3,23 +3,10 @@
   "on": true,
   "brightness": 100.0,
   "modes": {
-    "load": {
-      "vals": {
-        "left": 1.0,
-        "gred": 75.0,
-        "heat": 1.0,
-        "right": 1.0,
-        "base": 0.0,
-        "cred": 85.0,
-        "fill": 0.0,
-        "ggreen": 50.0
-      },
+    "cinema": {
+      "vals": {},
       "colors": [
-        "#ff0000",
-        "#ff0000",
-        "#1eff00",
-        "#ffd500",
-        "#ff1f3d"
+        "#8000ff"
       ]
     },
     "aurora": {
@@ -30,11 +17,13 @@
         "#00c8ff"
       ]
     },
-    "solid": {
-      "vals": {},
-      "colors": [
-        "#0300ff"
-      ]
+    "sync": {
+      "vals": {
+        "vivid": 20.0,
+        "depth": 65.0,
+        "smooth": 25.0
+      },
+      "colors": []
     },
     "temp": {
       "vals": {
@@ -42,18 +31,29 @@
       },
       "colors": []
     },
-    "sync": {
+    "load": {
       "vals": {
-        "depth": 65.0,
-        "smooth": 25.0,
-        "vivid": 20.0
+        "ggreen": 50.0,
+        "right": 1.0,
+        "gred": 75.0,
+        "fill": 0.0,
+        "heat": 1.0,
+        "left": 1.0,
+        "base": 0.0,
+        "cred": 85.0
       },
-      "colors": []
+      "colors": [
+        "#ff0000",
+        "#ff0000",
+        "#1eff00",
+        "#ffd500",
+        "#ff1f3d"
+      ]
     },
-    "cinema": {
+    "solid": {
       "vals": {},
       "colors": [
-        "#8000ff"
+        "#0300ff"
       ]
     }
   },
@@ -168,16 +168,6 @@
     "on": true,
     "item": "screen:load",
     "looks": {
-      "mine:TRIXIE5": {
-        "zoom": 1.0,
-        "x": 0.0,
-        "y": 0.0,
-        "turn": 0,
-        "mirror": false,
-        "flip": false,
-        "ends": "auto",
-        "speed": 1.0
-      },
       "screen:ambience": {
         "zoom": 1.0,
         "x": -0.9209314,
@@ -198,7 +188,7 @@
         "ends": "auto",
         "speed": 1.0
       },
-      "ivy:ridges": {
+      "ivy:claude-coder": {
         "zoom": 1.0,
         "x": 0.0,
         "y": 0.0,
@@ -208,7 +198,7 @@
         "ends": "auto",
         "speed": 1.0
       },
-      "ivy:ivy": {
+      "ivy:claude-spark": {
         "zoom": 1.0,
         "x": 0.0,
         "y": 0.0,
@@ -238,6 +228,26 @@
         "ends": "auto",
         "speed": 1.0
       },
+      "ivy:ivy": {
+        "zoom": 1.0,
+        "x": 0.0,
+        "y": 0.0,
+        "turn": 0,
+        "mirror": false,
+        "flip": false,
+        "ends": "auto",
+        "speed": 1.0
+      },
+      "ivy:ridges": {
+        "zoom": 1.0,
+        "x": 0.0,
+        "y": 0.0,
+        "turn": 0,
+        "mirror": false,
+        "flip": false,
+        "ends": "auto",
+        "speed": 1.0
+      },
       "ivy:frost": {
         "zoom": 1.0,
         "x": 0.0,
@@ -248,17 +258,7 @@
         "ends": "auto",
         "speed": 1.0
       },
-      "ivy:claude-coder": {
-        "zoom": 1.0,
-        "x": 0.0,
-        "y": 0.0,
-        "turn": 0,
-        "mirror": false,
-        "flip": false,
-        "ends": "auto",
-        "speed": 1.0
-      },
-      "ivy:claude-spark": {
+      "mine:TRIXIE5": {
         "zoom": 1.0,
         "x": 0.0,
         "y": 0.0,
@@ -569,7 +569,10 @@
     },
     "load": {
       "look": "parts",
-      "shows": {}
+      "shows": {
+        "cooler": "cpu_temp",
+        "fans": "cpu_temp"
+      }
     },
     "key": "Alt+C",
     "before": null,
@@ -588,6 +591,7 @@
       "side_dismissed": false,
       "side_touched": true,
       "extra": {
+        "/glow/load/shows": {},
         "/modes/load": {
           "colors": [
             "#ff0000",
@@ -611,6 +615,10 @@
     },
     "tweaks": {
       "load": {
+        "/glow/load/shows": {
+          "cooler": "cpu_temp",
+          "fans": "cpu_temp"
+        },
         "/modes/load": {
           "colors": [
             "#ff0000",
