@@ -1,7 +1,10 @@
 IVY SIDE MONITORS
 =================
 
-Version 3.0.0
+Version 3.2.0
+
+New in 3.2: Alt+X lays the same glow over the main monitor. While a sync
+preset with an effect of its own runs, the glow is in its colors.
 
 The whole IVY Toolbox is included, so this version also has IVY Glow (the
 RGB lights inside the PC) and the Sync Presets tab.
@@ -45,6 +48,7 @@ HOW TO USE IT
 -------------
 
   Alt+W switches it on and off (you can change the key).
+  Alt+X does the same on the main monitor; double-click the glow to close it.
   Choose whether it is off, always on, or only on while something is full
   screen. You can also set brightness, vividness, smoothness and how far
   the glow spreads, and leave a monitor out.
