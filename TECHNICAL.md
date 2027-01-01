@@ -65,8 +65,13 @@ One page, built into the program: `ui/index.html` (the frame), `ui/style.css`, `
 - Liquid glass (`ui/glass.js`, `ui/glass.css`, settings `ui.more.glass`: `on`, `clear`, `thick`, `frost`, `flow`) goes over every theme:
   `applyGlass` switches the class `glass` of the body and puts see-through colors in place of those of the theme (`glassColors`).
   - Water: WebGL2. A wave equation on a grid of 288 cells (`WAVES`), then the landscape bent by it with lights and glints (`LOOK`).
-    Without WebGL2 the plain background stays. Sixty pictures a second while the pointer moves, thirty otherwise, none in the background.
-  - Panes: `backdrop-filter` with an SVG displacement map, made for each size by `bendPicture` from Snell's law and shared (`bends`). Chromium only.
+    Without WebGL2 the plain background stays. Sixty pictures a second while the pointer moves, thirty otherwise, twelve behind another program.
+  - **One clock** (`tick` in `ui/app.js`): a picture of the window costs the same whatever is new in it, because all glass is bent again. So everything that moves goes along with it:
+    the water, the drawings, the two animations of the style sheet (`streak`, `bob`: paused, `sway` sets their time) and the small pictures the program sends (`later`). Never start an
+    endless CSS animation: it alone makes the window draw as often as the monitor turns. `sys::covered` tells the page when other windows hide it completely; then all of it rests.
+    `App::js` bundles what one round has to say, and only what changed is sent. Measured in a test window of 1096 x 1936: 8.2 % of the processor before, 1.3 % now in the background; 8.8 % and 3.0 % in front.
+  - Panes: `backdrop-filter` with an SVG displacement map from Snell's law, one filter for each size, shared (`bends`). Chromium only. The map is put together from small pictures (`bendPiece`:
+    four corners and one line out of each edge), because the browser hands all of them on with every picture; one map in full size cost twice as much.
     An ancestor with opacity, a filter or a mask cuts the glass off from the background: pages must come in with `transform` only.
     New kinds of panels belong into `PANES` and into the long list in `glass.css`.
   - Readable at any setting: `glassColors` looks at 2400 places of the landscape and darkens (night) or brightens (day) what is seen
@@ -106,7 +111,10 @@ the cooler is mounted, shortcuts) stays when a place is loaded.
 "End task" in the menu of an icon (`apps::end`): ends the processes that own its windows, never their children, and never what belongs to Windows (Explorer windows are only closed). Store apps are found inside
 their frame or by their name. Steam goes with its helper. Refused by Windows: the page says so (`cannot`).
 
-Looks (`src/outfit.rs`): every ready-made preset but Screen Ambience and PC Load & Heat brings a theme, glass for the floating taskbar and a layout for
+Staying on the screen: `BarCfg::stay` lies over `hide`, so the way it hides is kept. The pin, the menu, the page and the shortcut (`stay_key`, `RegisterHotKey` in the bar's own program) switch it.
+The window property `IvyNoKey` tells the Toolbox that the shortcut belongs to somebody else.
+
+Looks (`src/outfit.rs`): every ready-made preset but Screen Ambience and PC Load & Heat (they wear the own look until something is chosen for them) brings a theme, glass for the floating taskbar and a layout for
 its Start menu (`SETS`); what the user chose instead is in `sync.looks`, for personal places in `Place::dress`. **The own look is never written over:** the
 preset's lies on top, `UiCfg::worn` for the theme and `BarCfg::worn` in `data/bar/bar.json`. So a crash cannot lose it. `ui.theme` is always one's own, `ui.shown()` what is seen;
 in the page `UI.mine` and `UI.theme`. A thread of its own (`outfit::run`) is woken by every `Shared::change`, waits until it is quiet for 50 ms, because a preset goes and comes in several
@@ -155,7 +163,7 @@ Dynamic, 55 % in Big bass and 75 % in Techno.
 
 ## IVY Bright and IVY Volume
 
-- `src/bright.rs`: one brightness for every monitor. DDC/CI (VCP code `0x10`) where the monitor answers,
+- `src/bright.rs`: one brightness for every monitor, and what single ones differ from it (`screen.own`, by the hardware name of the monitor; `level_of` adds them up). DDC/CI (VCP code `0x10`) where the monitor answers,
   otherwise a black layered window that clicks go through, moved on a thread of its own so it glides. Here the
   portable 1920 x 1080 screen (`RTK0039`) does not answer. A monitor that answered once never gets a layer.
 - `src/scroll.rs`: a low-level mouse hook. Wheel over a taskbar or in the bottom 48 pixels (scaled) of any
@@ -399,13 +407,16 @@ A program of its own, `IVY Bar.exe` (`src/bin/ivy_bar.rs`, `src/bar`, page in `u
   `--say "{\"cmd\":\"test\",\"what\":\"looks\"}"` (also `start`, `type calc`, `all`, `looks icons`, `looks start`, `looks place`, `menu`, `peek`, `mouse`). Development builds read `ui/bar` from the project, so the page changes without building.
 - **Always set `IVY_BAR_TEST=1` for tests.** Only one bar runs at a time, and without it the orders of a test go to the one the user has open and change or close it. Orders with `test` go to
   the main monitor only: a Start menu on each of three monitors would take the keyboard from the others.
-- The Start menu (`start.rs`, `ui/bar/start.js`) is one more piece of the same glass. Apps come from `shell:AppsFolder`, looked up by a thread of its own; pictures are asked for when they can be seen.
+- The Start menu (`start.rs`, `ui/bar/start.js`) is one more piece of the same glass. What it finds is in `find.rs`, looked up by a thread of its own; pictures are asked for when they can be seen.
+  Apps: `shell:AppsFolder`, then the lists of Steam (`appmanifest_*.acf`), shortcuts of the desktop and the Start menu, and Windows' list of installed programs for what has no shortcut (games of Epic by their address; others by a program with a window in their folder). Keys with a path in them are written like those of the windows in the bar, or a pin would not find its window; `same_keys` renames the ones of older versions.
+  Files: SQL to the index of Windows Search over OLE DB (`Index`), about 0.2 s; folders of the user the index is told to skip are read by ourselves. The page may only open files it was shown (`Clerk::file`).
+  Uninstall: `remover` finds the entry by folder or icon **and** name, and offers nothing when that is not clear; then Windows' own list opens. Apps of the Store go through `PackageManager`. Tests: `real_find`, `real_open` (IVY_OPEN), `real_remove` (only a package called IvyRemoveTest).
   While it is open the window has the keyboard (`View::take_keys`), on closing it goes back to the window before. It closes on `WM_ACTIVATE` of another window.
   Enter opens the first hit, so the search must not guess: letters that are left out count only close together and from the start of a word.
 - `data/bar/used.json` holds which apps are opened how often. Like `bar.json` it is never uploaded.
 - A message posted while the bars are being made is lost (WebView2 waits with a loop of its own), so what the thread found is also fetched with the timer.
 - Hidden, a bar comes up when the pointer is `reach` pixels from the bottom of its monitor; `pace` stretches the springs, `linger` is how long it stays.
-- Not done yet: icons of the programs next to the clock in the bar itself (the arrow shows the Windows taskbar for a moment), the Windows key for this Start menu.
+- Not done yet: icons of the programs next to the clock in the bar itself (the arrow shows the Windows taskbar for a moment).
 
 ## IVY AI (the Claude app in the window)
 
