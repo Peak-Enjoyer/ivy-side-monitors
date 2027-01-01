@@ -10,6 +10,7 @@
 //! ignores: never put them into `config.json`, that file is public.
 pub mod apps;
 pub mod glass;
+pub mod key;
 pub mod start;
 pub mod view;
 
@@ -128,7 +129,8 @@ impl StartLook {
 #[derive(Clone, PartialEq, Debug, Default, Serialize, Deserialize)]
 #[serde(default)]
 pub struct Worn {
-    /// of the preset
+    /// of the preset, "fire" or "mine:3"
+    pub id: String,
     pub name: String,
     pub bar: Option<BarLook>,
     pub start: Option<StartLook>,
@@ -136,6 +138,8 @@ pub struct Worn {
     pub look: String,
     /// changed by hand: it is not decided yet what for
     pub changed: bool,
+    /// A personal place is on. It takes every change by itself, so nobody is asked.
+    pub takes: bool,
     /// the answer, given in the bar: it is for the preset. IVY Toolbox takes it from there.
     pub keep: bool,
 }
@@ -167,6 +171,12 @@ pub fn presets() -> Vec<Preset> {
         p("ivy", "Ivy", "Green glass, as if leaves grew behind it", Glass { blur: 26.0, solid: 38.0, tint: "#0f5b3c".into(), tint2: "#3d8f4f".into(), bend: 55.0, prism: 18.0, rim: 65.0, vivid: 130.0, ..g() }, s()),
         p("blossom", "Blossom", "Warm pink and peach", Glass { blur: 30.0, solid: 36.0, tint: "#ff9ec4".into(), tint2: "#ffd0a6".into(), bend: 55.0, prism: 25.0, rim: 80.0, light: 4.0, ..g() }, s()),
         p("aurora", "Aurora", "Green and violet light that drifts slowly", Glass { blur: 46.0, solid: 50.0, tint: "#15b58a".into(), tint2: "#7a3ff2".into(), bend: 50.0, prism: 30.0, rim: 60.0, vivid: 150.0, flow: 100.0, ..g() }, s()),
+        p("claude", "Claude", "Warm terracotta with a cream edge", Glass { blur: 32.0, solid: 50.0, tint: "#c8603c".into(), tint2: "#e59a76".into(), bend: 58.0, prism: 14.0, rim: 85.0, vivid: 130.0, neon: 20.0, neon_color: "#f7e7d4".into(), ..g() }, s()),
+        p("opal", "Opal", "Milky pearl whose colors drift", Glass { blur: 42.0, solid: 36.0, tint: "#ffc9e6".into(), tint2: "#b5ecff".into(), bend: 85.0, edge: 24.0, prism: 100.0, rim: 100.0, vivid: 110.0, light: 3.0, flow: 100.0, ..g() }, s()),
+        p("gold", "Black & Gold", "Black glass with a thin golden line", Glass { blur: 30.0, solid: 66.0, tint: "#0a0907".into(), tint2: "#1f170a".into(), bend: 40.0, prism: 8.0, rim: 45.0, neon: 48.0, neon_color: "#f0bd4a".into(), shade: 65.0, ..g() }, Shape { round: 70.0, ..s() }),
+        p("honey", "Honey", "Thick and golden, light falls through it", Glass { blur: 26.0, solid: 44.0, tint: "#e8920c".into(), tint2: "#ffcf5c".into(), bend: 90.0, edge: 28.0, prism: 20.0, rim: 95.0, vivid: 155.0, ..g() }, s()),
+        p("mint", "Mint Soda", "Fresh, clear and a little fizzy", Glass { blur: 12.0, solid: 30.0, tint: "#4fd8b0".into(), tint2: "#b8f5df".into(), bend: 90.0, edge: 24.0, prism: 45.0, rim: 95.0, vivid: 130.0, ..g() }, s()),
+        p("berry", "Berry Night", "Raspberry that runs into deep blue", Glass { blur: 34.0, solid: 54.0, tint: "#8c1450".into(), tint2: "#2b1d78".into(), bend: 55.0, prism: 25.0, rim: 70.0, vivid: 150.0, flow: 35.0, shade: 55.0, ..g() }, s()),
         p("neon", "Neon Edge", "Black glass with a shining line around it", Glass { blur: 30.0, solid: 64.0, tint: "#07070d".into(), tint2: "#0c0a18".into(), bend: 35.0, prism: 10.0, rim: 20.0, neon: 80.0, neon_color: "#4fd8ff".into(), ..g() }, Shape { round: 60.0, ..s() }),
         p("pebble", "Pebble", "Small and thick, only the icons", Glass { blur: 12.0, solid: 14.0, bend: 100.0, edge: 28.0, prism: 45.0, rim: 100.0, shade: 60.0, ..g() }, Shape { tall: 52.0, icon: 34.0, grow: 70.0, slim: true, ..s() }),
         p("shelf", "Glass Shelf", "From one side of the monitor to the other", Glass { blur: 24.0, solid: 20.0, bend: 50.0, edge: 14.0, rim: 65.0, ..g() }, Shape { tall: 52.0, icon: 34.0, round: 50.0, wide: true, grow: 20.0, ..s() }),
@@ -251,7 +261,10 @@ impl BarCfg {
         let mut c = self.clone();
         let Some(w) = c.worn.take() else { return c };
         if let Some(b) = w.bar {
-            (c.glass, c.shape.round, c.shape.split, c.preset) = (b.glass, b.round, b.split, w.look);
+            // A copy of a ready-made look is still that look, so its card stays marked.
+            let named = |id: &str, p: &Preset| (id.is_empty() || p.id == id) && p.glass == b.glass && p.shape.round == b.round && p.shape.split == b.split;
+            let look = if w.look.is_empty() { presets().iter().find(|p| named(&c.preset, p)).or(presets().iter().find(|p| named("", p))).map(|p| p.id.to_string()).unwrap_or_default() } else { w.look };
+            (c.glass, c.shape.round, c.shape.split, c.preset) = (b.glass, b.round, b.split, look);
         }
         if let Some(s) = w.start {
             (c.start.style, c.start.fill) = (s.style, s.fill);
@@ -430,7 +443,9 @@ pub fn change(f: impl FnOnce(&mut BarCfg)) {
 /// A sync preset brings a look for the bar, or takes it away again. Nothing is written for somebody
 /// who never used the bar.
 pub fn dress(worn: Option<Worn>) {
-    if file().exists() && BarCfg::load().worn != worn {
+    // What was just changed in the bar and taken over is there already.
+    let plain = |w: &Worn| Worn { look: String::new(), changed: false, keep: false, ..w.clone() };
+    if file().exists() && BarCfg::load().worn.as_ref().map(plain) != worn.as_ref().map(plain) {
         change(|c| c.worn = worn);
     }
 }
