@@ -1,7 +1,10 @@
 IVY SIDE MONITORS
 =================
 
-Version 4.0.0
+Version 4.1.0
+
+New in 4.1: IVY Touch, your Android phone in a window on the PC, over Wi-Fi.
+It uses scrcpy, which it gets from its makers on your click.
 
 New in 4.0: a new window with 34 themes, zoom, search, and parts you can pull
 to the size you like.

@@ -10,6 +10,7 @@ One program with these parts:
 - **IVY Glow** replaces SignalRGB for the RGB lights inside the PC.
 - **IVY Halo** replaces the phone app HappyLighting for the LED strip on the walls (Bluetooth, `QHM-9A1C`).
 - **IVY Gear** (IVY Mouse) replaces "Inphic IN9 GM.exe" for the Inphic IN9 mouse (USB `248A:5B2F`).
+- **IVY Touch** shows the Android phone in a window and lets mouse and keyboard work on it, over wireless debugging.
 
 - `app/IVY Toolbox.exe` is the program. Its settings are in `app/data/config.json`,
   files added to IVY Frost in `app/data/frost/`.
@@ -41,8 +42,8 @@ draws every mode over time, `cargo run --bin probe -- info|screen|sound` checks 
 
 ## The window
 
-One page out of four files, built into the program: `ui/index.html` (the frame), `ui/style.css`, `ui/themes.js`
-(colors and drawings) and `ui/app.js` (what it does).
+One page, built into the program: `ui/index.html` (the frame), `ui/style.css`, `ui/themes.js` (colors and drawings),
+`ui/app.js` (what it does), `ui/keyboard.js` and `ui/touch.js` (the pages of those two).
 
 - The page sends `{cmd, ...}` to `App::page` in `src/main.rs` and gets answers through `window.ivy`.
 - `window.UI` (theme, day, zoom, sizes) is there before the page runs, so the window opens in the right colors.
@@ -227,6 +228,52 @@ notes about this model, was confirmed on the user's keyboard, and read again on 
   menu, no listener is started and no thread of it wakes up. Changed keys count only while the keyboard is on its cable (`board_found`).
 - `cargo test --lib -- --ignored --nocapture board_reads` only asks; `board_shows` (needs `IVY_STOP`) and `board_speed` show colors
   and put the light back.
+
+## IVY Touch (the phone in a window)
+
+scrcpy 5.2 by Genymobile shows the phone and passes on mouse and keyboard. IVY Touch pairs, finds, connects, watches and
+explains. The connection is Android's wireless debugging only; `--one-device` with a name no phone has keeps our adb off cables.
+
+- `src/adb.rs` fetches scrcpy and runs it. **Neither scrcpy nor adb is part of a release.** scrcpy is under the Apache License 2.0,
+  but its zip also holds FFmpeg and libusb (LGPL 2.1), SDL and Google's adb, each with terms of its own for passing it on. So the program
+  gets the official zip from GitHub on the user's click, compares its SHA-256 with the published one and unpacks it into
+  `data/touch/scrcpy-5.2`. For another version change `VERSION`, `URL`, `SHA256` and `BYTES` together.
+- Our adb listens on port 5137, not 5037: other programs bring an adb of their own (here Camo Studio), and two different ones on one port keep
+  ending each other. It runs only while the phone is wanted, 15 seconds longer (60 with the page open), and it, scrcpy and all they start
+  sit in a job object, so nothing is left behind if IVY Toolbox ends badly.
+- `src/mdns.rs` finds the phone. adb's own search and Windows' found nothing on this PC: both need port 5353, which Camo Studio holds. We ask
+  from a port of our own with the "answer me directly" bit set. Such answers pass the firewall without a rule, and they are live: a
+  phone that is found is there now, at this address and port.
+- The phone is known by the name it advertises (`adb-…`), which stays the same when address and port change. It is in
+  `data/touch/phone.json`, which Git ignores: **never put it into `config.json`, that file is public.**
+- `src/touch.rs`: one thread (`Worker`) with everything in it. Nothing wanted: it sleeps without a timer. `want` means the window should be there;
+  as long as it is set, a lost phone is looked for, four times a second at first, every six seconds after ten minutes, for an hour.
+- An adb shell stays open next to the picture (`Line`). It presses the buttons of the bar and asks for a sign of life every two seconds. It shares the
+  connection with the picture, so slow answers mean the picture is too much; no answer for 5.5 seconds means the phone is gone, long before Windows
+  notices. scrcpy cannot change its quality while it runs, so a lower one means a new window in the same place.
+- Not found, but its last address answers a ping: wireless debugging is off (`debug_off`). No ping either: `gone`.
+- Xiaomi: `persist.security.adbinput` is 1 when "USB debugging (Security settings)" is on. Without it the phone ignores input.
+- `src/dock.rs`: the bar is a window owned by scrcpy's window, so Windows keeps it in front of it and closes it along; it never takes the keyboard.
+  It is drawn only when something changes. The card stands in for the window while the phone is looked for.
+- Inside the window of IVY Toolbox: the page keeps a place free (`#tplace`) and tells the program where it is in real pixels (`slot`). The bar's
+  thread lays scrcpy's window exactly on it, without a frame and owned by our window, so it moves, minimizes and stays in front along with it. It is not made
+  a child window, because SDL gives the keyboard only to a window that is in front itself (read in its source, not tried). Nothing of the page can lie in front of it, so for the search and other pages the place is taken
+  away and the window hides. **Windows destroys owned windows with their owner:** `dock::let_go` has to run before ours closes.
+- While our window is moved or resized, Windows paints the phone's live picture into it (`DwmRegisterThumbnail`, `ride_on`), and the real window waits beside the monitors: two
+  windows of two programs never move in the same picture of the monitor. Measured with the test `sticks`: 4 to 13 pixels behind before, 0 now.
+- Dragged in: `EVENT_SYSTEM_MOVESIZESTART` and `END` of scrcpy's window, with the pointer over ours and nothing in between. Pulled out: the page cannot hand a mouse
+  button that is down to another window, so the bar's thread carries the window after the pointer until the button is up (`carry`).
+- Picture: H.265, as it needs a good third less than H.264. A start that fails is tried again with H.264 (`plain`). Recordings are always H.264, which every player knows.
+- `ADB_BURST_MODE=1` makes adb faster (41 instead of 26 Mbit/s here) but after a stream was cut off nothing came through any more. **Do not use it.**
+- Measured on 2027-01-01 with a POCO X8 Pro (Android 17, HyperOS 4), the PC in 2.4 GHz Wi-Fi: adb carries about 26 Mbit/s, pings take 2 to 200 ms. At 1920 pixels, 15 Mbit/s and up to
+  120 pictures a second scrcpy takes 0.17 % of the processor (Ryzen 7 9800X3D) and 126 MB, each adb 4 MB and about 0.1 %.
+- Phone Wi-Fi off for 15 seconds, measured on the same phone: the loss is noticed after 5 to 6 seconds, and the picture is back 4 seconds after the Wi-Fi is. Android 17 leaves wireless debugging
+  on meanwhile (`adb_wifi_enabled` stays 1); older versions may switch it off, then the page says so.
+- The camera app and the Wi-Fi scanner take the code for pairing for a Wi-Fi network and try to join it, which cuts the Wi-Fi off for a while. Only the scanner inside "Pair device with QR code" is right.
+- Recording is a second scrcpy without a window, ended with Ctrl+C on its hidden console, or the film would have no end and not play.
+- The settings are saved with `Shared::aside`: no light is told, and presets do not carry them.
+- `cargo test --lib -- --ignored --nocapture network` asks the network, `engine_works` fetches scrcpy and starts our adb, `bar_shows` shows the bar on a stand-in.
+  `IVY_SAMPLE=target/preview/sample.json cargo test --lib -- --ignored sample` also writes the whole page as `.html`, to open in a browser.
 
 ## IVY Frost
 
