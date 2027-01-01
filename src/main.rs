@@ -1551,6 +1551,7 @@ impl App {
                     sh.change(|c| c.taskbar = v);
                 }
             }
+            "taskbar_all" => taskbar::set_everywhere(m["v"].as_bool().unwrap_or(true)),
             // Which microphone, and how quiet a sound still counts. Whether it is listened to at
             // all is up to the preset.
             "mic" => {
