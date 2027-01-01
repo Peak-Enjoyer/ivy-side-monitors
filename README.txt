@@ -1,7 +1,11 @@
 IVY SIDE MONITORS
 =================
 
-Version 4.1.0
+Version 4.2.0
+
+New in 4.2: with the preset Sound Mountains the side monitors can carry on the
+colors of the main screen and move with your music. Side monitors that are
+switched off for a preset stay off after a restart.
 
 New in 4.1: IVY Touch, your Android phone in a window on the PC, over Wi-Fi.
 It uses scrcpy, which it gets from its makers on your click.
