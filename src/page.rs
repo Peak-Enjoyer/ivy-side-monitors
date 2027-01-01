@@ -5,6 +5,7 @@ use serde_json::json;
 const FRAME: &str = include_str!("../ui/index.html");
 const STYLE: &str = include_str!("../ui/style.css");
 const THEMES: &str = include_str!("../ui/themes.js");
+use crate::bar::view::{LOOKS, LOOKS_STYLE};
 const ART: &str = include_str!("../ui/art.js");
 const GLASS: &str = include_str!("../ui/glass.js");
 const GLASS_STYLE: &str = include_str!("../ui/glass.css");
@@ -17,7 +18,7 @@ const SCRIPT: &str = include_str!("../ui/app.js");
 
 /// The page in one piece.
 pub fn html() -> String {
-    FRAME.replacen("/*STYLE*/", &format!("{STYLE}{AI_STYLE}{GLASS_STYLE}"), 1).replacen("/*SCRIPT*/", &format!("\"use strict\";\n{THEMES}\n{ART}\n{GLASS}\n{KEYS}\n{TOUCH}\n{AI_GLASS}\n{AI}\n{SCRIPT}"), 1)
+    FRAME.replacen("/*STYLE*/", &format!("{STYLE}{AI_STYLE}{GLASS_STYLE}{LOOKS_STYLE}"), 1).replacen("/*SCRIPT*/", &format!("\"use strict\";\n{LOOKS}{THEMES}\n{ART}\n{GLASS}\n{KEYS}\n{TOUCH}\n{AI_GLASS}\n{AI}\n{SCRIPT}"), 1)
 }
 
 /// What the page has to know before it draws anything, so it opens in the right colors.
