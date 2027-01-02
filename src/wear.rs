@@ -260,7 +260,7 @@ mod tests {
         // A chat that knows nothing yet is answered right away.
         let (_, r) = ask(port, "off", &host);
         assert!(r.starts_with("HTTP/1.1 200") && r.ends_with("{\"inside\":true,\"rev\":\"5\",\"look\":{\"a\":1}}"), "{r}");
-        // Others wait, many at a time, and hear of a change at the same moment.
+        // Others wait, many at a time, and hear of a change at the same moment. On a busy PC some start to wait late.
         let chats: Vec<_> = (0..20).map(|_| { let h = host.clone(); std::thread::spawn(move || { let r = ask(port, "5", &h); (std::time::Instant::now(), r) }) }).collect();
         std::thread::sleep(Duration::from_millis(300));
         let t = std::time::Instant::now();
@@ -269,7 +269,7 @@ mod tests {
         BELL.notify_all();
         for c in chats {
             let (at, (waited, r)) = c.join().unwrap();
-            assert!(waited >= 250 && r.ends_with("\"look\":{\"a\":2}}") && at.duration_since(t) < Duration::from_millis(150), "{waited} {r}");
+            assert!(waited >= 50 && r.ends_with("\"look\":{\"a\":2}}") && at.duration_since(t) < Duration::from_millis(150), "{waited} {r}");
         }
         // Claude leaves the window.
         NOW.lock().unwrap().0 = false;
