@@ -799,6 +799,36 @@ mod tests {
         let right: Vec<f32> = (0..71).map(|i| if i > 55 { 1.0 } else { 0.0 }).collect();
         assert!(l.dance(&src, 0.0, 1.0, &near, &right, BLACK).iter().all(|c| c.peak() < 0.05));
     }
+    /// The user's wish: the shortcut shows them in the colors of the preset that is on. Those of the
+    /// screen belong to Screen Ambience, and to what mixes with it.
+    #[test]
+    fn the_shortcut_goes_with_the_preset() {
+        let sh = Shared::default();
+        let style = || shown(&sh.cfg.lock().unwrap()).style;
+        for p in crate::presets::PRESETS {
+            // From Screen Ambience and back: nothing of it stays behind.
+            crate::presets::apply(&sh, "screen");
+            assert!(sh.side_called.load(Relaxed) && style() == "flow");
+            crate::presets::apply(&sh, p.id);
+            sh.side_showing.store(p.id == "screen", Relaxed);
+            toggle(&sh);
+            assert_eq!(sh.side_called.load(Relaxed), p.id != "screen", "{}", p.id);
+            assert_eq!(style(), if p.id == "screen" { "flow" } else { "strip" }, "{}", p.id);
+        }
+        // Personal ones: the same, by what their light strip does.
+        crate::presets::stop(&sh);
+        for (mode, want) in [("gradient", "strip"), ("spin", "strip"), ("lava", "strip"), ("sync", "flow")] {
+            sh.change(|c| {
+                c.mine.tidy();
+                (c.mode, c.side.style) = (mode.into(), "flow".into());
+            });
+            crate::mine::save(&sh, 1);
+            crate::mine::load(&sh, 1);
+            sh.side_showing.store(false, Relaxed);
+            toggle(&sh);
+            assert!(sh.side_called.load(Relaxed) && style() == want, "{mode}");
+        }
+    }
     #[test]
     fn the_shortcut_is_not_remembered() {
         let sh = Shared::default();
