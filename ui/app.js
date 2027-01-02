@@ -93,7 +93,7 @@ function applySizes() {
   document.documentElement.classList.toggle("still", !!m.still);
 }
 /* ---- the picture of a theme: one's own file, one out of the library of IVY Frost, or a loop that came with it */
-let PICS = window.PICS || {}, choosing = null;
+let PICS = window.PICS || {}, choosing = null; const reels = new Set();
 const picOf = t => { const v = (more().pics || {})[t.id]; return v !== undefined && (v !== "own" || PICS[t.id]) ? v : PICS[t.id] ? "own" : t.pic || ""; };
 // `calm`: a small still one, for lists.
 function picEl(t, calm, id = picOf(t)) {
@@ -103,14 +103,19 @@ function picEl(t, calm, id = picOf(t)) {
   const e = S && S.library.find(x => x.id === id);
   if (calm || more().still) return box(img(url("thumb", id)));
   if (e && e.still) return box(img(url("play", id)));
-  const v = el("video", { src: url("play", id), poster: url("thumb", id), muted: true, loop: true, playsInline: true, disablePictureInPicture: true }); v.onerror = () => { const b = v.parentNode, i = img(url("thumb", id)); i.onload = () => b && fitPic(b); v.replaceWith(i); };
-  v.onloadeddata = films; return box(v);
+  // The film itself is never in the page: shown there, every one of its pictures would have the whole glass drawn anew at
+  // a rate of its own. It is painted along with everything else that moves (`paintFilms`).
+  const v = el("video", { src: url("play", id), muted: true, loop: true, playsInline: true, disablePictureInPicture: true }), c = el("canvas", { style: `background: url("${url("thumb", id)}") center / cover` }), b = box(c); c.film = v; reels.add(c);
+  v.onerror = () => { reels.delete(c); const i = img(url("thumb", id)); i.onload = () => fitPic(b); c.replaceWith(i); };
+  v.onloadedmetadata = () => { const k = Math.min(1, 480 / Math.max(v.videoWidth, v.videoHeight)); c.width = v.videoWidth * k; c.height = v.videoHeight * k; fitPic(b); }; v.onloadeddata = () => { films(); wake(); };
+  return b;
 }
 /* How big the picture is in its round frame and where: [size, right, down], the last two in hundredths of the frame.
    At size 1 the short side fills the frame, whatever the shape of the picture. */
 const fitOf = id => (more().fits || {})[id] || [1, 0, 0];
+const sizeOfPic = m => !m ? [0, 0] : m.film ? [m.film.videoWidth, m.film.videoHeight] : [m.naturalWidth, m.naturalHeight];
 function fitPic(b) {
-  const m = b.querySelector("img, video"), w = m && (m.naturalWidth || m.videoWidth), h = m && (m.naturalHeight || m.videoHeight); if (!w || !h) return;
+  const m = b.querySelector("img, canvas"), [w, h] = sizeOfPic(m); if (!w || !h) return;
   const [z, x, y] = fitOf(b.dataset.pic);
   Object.assign(m.style, { position: "absolute", maxWidth: "none", width: Math.max(1, w / h) * 100 + "%", height: Math.max(1, h / w) * 100 + "%", left: 50 + x + "%", top: 50 + y + "%", transform: `translate(-50%, -50%) scale(${z})` });
 }
@@ -126,7 +131,15 @@ function setFit(id, fit, shape = [1, 1]) {
   saveUi();
 }
 // Films rest together with the drawings: when nobody can see the window, nothing moves.
-function films() { const on = !more().still && !document.hidden && !covered; for (const v of document.querySelectorAll(".tpic video")) on && v.offsetWidth ? v.play().catch(() => {}) : v.pause(); }
+function films() {
+  const on = !more().still && !document.hidden && !covered;
+  for (const c of reels) { const v = c.film; if (!c.isConnected) { v.pause(); v.removeAttribute("src"); v.load(); reels.delete(c); } else if (on && c.offsetWidth) v.play().catch(() => {}); else v.pause(); }
+}
+let filmsAt = 0;
+function paintFilms(now) {
+  if (now - filmsAt > 1000) { filmsAt = now; films(); }
+  for (const c of reels) { const v = c.film; if (v.readyState < 2 || !c.width || c.shown === v.currentTime) continue; if (c.shown === undefined) c.style.background = "none"; c.shown = v.currentTime; c.getContext("2d").drawImage(v, 0, 0, c.width, c.height); }
+}
 for (const e of ["focus", "blur"]) addEventListener(e, () => films()); document.addEventListener("visibilitychange", () => films());
 function drawArt() {
   const t = THEME(UI.theme), art = !more().noart, id = art ? picOf(t) : "", key = [t.id, id, PICS[t.id], more().still, !!S].join();
@@ -148,17 +161,25 @@ function sizeDeco() {
   deco.set(quiet, UI.day, decoEdge()); if (view === "home") { heroDeco.set(quiet, UI.day, 1e5); heroDeco.edge = 0; heroDeco.pageColors = heroDeco.menuColors; }
   drawArt(); fresh = 1;
 }
-// The drawings move thirty times a second, however fast the monitor is, and twelve times while you work in another
-// program. The program says when other windows cover this one completely: then they rest.
-const moving = () => !more().still && !document.hidden && !covered && (glaze.on || !more().plain && deco && deco.motif !== "none");
+// The drawings move thirty times a second, however fast the monitor is, also while you work in another program: fewer
+// looked like stuttering on the next monitor. The program says when other windows cover this one completely: then they rest.
+const moving = () => !more().still && !document.hidden && !covered && (glaze.on || reels.size > 0 || !more().plain && deco && deco.motif !== "none");
 let decoAt = 0, decoTime = 20;
 // Everything that moves goes along with the same picture: each picture of the window costs the same, whatever is new in it.
-// The wandering light and the floating round picture are animations of the style sheet, standing still, and are set here.
+// The floating round picture is an animation of the style sheet, standing still, and is set here.
 let drift = [], driftAt = -1e9;
 function sway(now) {
-  if (now - driftAt > 1000) { driftAt = now; drift = document.getAnimations().filter(a => a.animationName === "streak" || a.animationName === "bob"); }
+  if (now - driftAt > 1000) { driftAt = now; drift = document.getAnimations().filter(a => a.animationName === "bob"); }
   for (const a of drift) a.currentTime = decoTime * 1000;
 }
+// The wandering light does not follow that clock: it slides on the graphics card, at the full rate of the monitor also
+// while you work elsewhere, and between two of them it costs nothing at all.
+for (const e of ["#menu", "#hero"]) $(e).append(el("span", { className: "streak" }, el("i")));
+function shine() {
+  if (!glaze.on || !moving()) return;
+  [...document.querySelectorAll(".streak i")].filter(i => i.offsetWidth).forEach((i, n) => i.animate([{ transform: "translateX(-112%)" }, { transform: "translateX(112%)" }], { duration: 2800, delay: n * 420, easing: "cubic-bezier(.42,.02,.38,1)" }));
+}
+setInterval(shine, 11000);
 // What the program shows in small (strip, monitors, PC, cooler, keyboard) waits for the next picture.
 const later = new Map(), showLater = () => { for (const [f, v] of later) { later.delete(f); f(v); } };
 function tick() {
@@ -166,15 +187,16 @@ function tick() {
   if (!moving() && !fresh) { tick.on = false; return; }
   const now = performance.now(); decoTime += moving() ? Math.min(.1, (now - decoAt) / 1000) : 0; decoAt = now; fresh = 0;
   if (glaze.on) return tickGlass(now);
-  const calm = !document.hasFocus();
-  deco.draw(decoTime); if (view === "home") heroDeco.draw(decoTime + 9);
-  setTimeout(nextTick, Math.max(4, (calm ? 83 : 33) - (performance.now() - now)));
+  paintFilms(now); deco.draw(decoTime); if (view === "home") heroDeco.draw(decoTime + 9);
+  setTimeout(nextTick, Math.max(4, 33 - (performance.now() - now)));
 }
 // Water wants sixty pictures a second while you touch it, and half of that when left alone. The drawings keep to thirty.
 function tickGlass(now) {
-  const was = tick.at || now, ms = now - was; tick.at = now; tick.turn = !tick.turn; const calm = !document.hasFocus(), quick = !calm && now - (lamp.at || 0) < 2600; if (lamp.new) lamp.at = now;
-  water.draw(Math.min(.09, ms / 1000)); sway(now); catchLight(); if (!quick || tick.turn) { deco.draw(decoTime); if (view === "home") heroDeco.draw(decoTime + 9); }
-  const want = calm ? 83 : quick ? 15 : 31; if (ms < 400 && !calm && !tick.calm) pace(ms, want + 2); tick.calm = calm;
+  const was = tick.at || now, ms = now - was; tick.at = now; tick.turn = !tick.turn; const away = !document.hasFocus(), quick = !away && now - (lamp.at || 0) < 1200; if (lamp.new) lamp.at = now;
+  water.draw(Math.min(.09, ms / 1000)); sway(now); catchLight(); paintFilms(now); if (!quick || tick.turn) { deco.draw(decoTime); if (view === "home") heroDeco.draw(decoTime + 9); }
+  const want = quick ? 15 : 31;
+  // A game in front may take the graphics card for itself: that says nothing about how good the glass may look.
+  if (ms < 400 && !away && !tick.away) pace(ms, want + 2); tick.away = away;
   // It sleeps until shortly before the next picture is due, instead of asking at every turn of the monitor.
   setTimeout(() => requestAnimationFrame(nextTick), Math.max(0, want - 12 - (performance.now() - now)));
 }
@@ -1774,7 +1796,7 @@ function choosePic(id) { choosing = id; drawThemes(); $("#pthemes").scrollTop = 
 // The round frame, big: drag the picture, turn the wheel or use the slider, and every other place follows at once.
 function fitter(t) {
   const pic = picEl(t, false); pic.classList.add("fitter"); pic.tabIndex = 0; pic.setAttribute("role", "img"); pic.setAttribute("aria-label", "Picture for " + t.name + ". Arrow keys move it, plus and minus change its size.");
-  const shape = () => { const m = pic.querySelector("img, video"), w = m.naturalWidth || m.videoWidth || 1, h = m.naturalHeight || m.videoHeight || 1; return [Math.max(1, w / h), Math.max(1, h / w)]; };
+  const shape = () => { const [w, h] = sizeOfPic(pic.querySelector("img, canvas")).map(v => v || 1); return [Math.max(1, w / h), Math.max(1, h / w)]; };
   const size = slider("Size", 40, 400, Math.round(fitOf(t.id)[0] * 100), v => v + "%", v => grow(v / 100, true)), i = size.querySelector("input"), o = size.querySelector("output");
   const show = () => { const v = Math.round(fitOf(t.id)[0] * 100); i.value = v; i.style.setProperty("--v", (v - 40) / 3.6 + "%"); o.textContent = v + "%"; };
   // What is in the middle of the frame stays there while the size changes.
