@@ -13,12 +13,19 @@ const KEYS: &str = include_str!("../ui/keyboard.js");
 const TOUCH: &str = include_str!("../ui/touch.js");
 const AI: &str = include_str!("../ui/ai.js");
 const AI_GLASS: &str = include_str!("../ui/aiglass.js");
+/// The color maker of Claude's design system, as it came with Claude Code. It stays as it is; here it only gets a room of its own.
+const COLORS: &str = include_str!("../ui/make-colors.js");
 const AI_STYLE: &str = include_str!("../ui/ai.css");
 const SCRIPT: &str = include_str!("../ui/app.js");
 
+fn colors() -> String {
+    let (code, _) = COLORS.rsplit_once("export {").unwrap_or((COLORS, ""));
+    format!("const claudeMaker = (() => {{\n{code}\nreturn makeColors; }})();")
+}
+
 /// The page in one piece.
 pub fn html() -> String {
-    FRAME.replacen("/*STYLE*/", &format!("{STYLE}{AI_STYLE}{GLASS_STYLE}{LOOKS_STYLE}"), 1).replacen("/*SCRIPT*/", &format!("\"use strict\";\n{LOOKS}{THEMES}\n{ART}\n{GLASS}\n{KEYS}\n{TOUCH}\n{AI_GLASS}\n{AI}\n{SCRIPT}"), 1)
+    FRAME.replacen("/*STYLE*/", &format!("{STYLE}{AI_STYLE}{GLASS_STYLE}{LOOKS_STYLE}"), 1).replacen("/*SCRIPT*/", &format!("\"use strict\";\n{}\n{LOOKS}{THEMES}\n{ART}\n{GLASS}\n{KEYS}\n{TOUCH}\n{AI_GLASS}\n{AI}\n{SCRIPT}", colors()), 1)
 }
 
 /// The colors of the window and of its title bar before the page is there, out of the list of themes.
@@ -47,6 +54,7 @@ mod tests {
         let h = html();
         assert!(!h.contains("/*STYLE*/") && !h.contains("/*SCRIPT*/"));
         assert!(h.contains("const THEMES") && h.contains("function drawHome") && h.contains("#menuback"));
+        assert!(!COLORS.contains("</script") && !colors().contains("\nexport") && colors().contains("function makeColors"));
         // One of these inside a script would end it in the middle.
         for part in [THEMES, ART, GLASS, KEYS, TOUCH, AI_GLASS, AI, SCRIPT] {
             assert!(!part.contains("</script"));

@@ -10,9 +10,9 @@ use crate::overlay::{self, Item, Now, OverlayCfg, Painter};
 use crate::video::{Img, Reader};
 use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::atomic::Ordering::Relaxed;
-use std::sync::mpsc::{channel, Receiver};
+use std::sync::mpsc::{sync_channel, Receiver, SyncSender, TryRecvError, TrySendError};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
@@ -111,6 +111,11 @@ pub struct Entry {
 }
 
 pub fn media_dir() -> PathBuf {
+    // The tests run from somewhere else.
+    #[cfg(test)]
+    if Path::new("app/media").is_dir() {
+        return "app/media".into();
+    }
     let exe = std::env::current_exe().unwrap_or_default();
     let here = exe.parent().map(|p| p.join("media")).unwrap_or_default();
     // While developing, the program runs from target/<kind>/.
@@ -413,6 +418,8 @@ pub fn remove(id: &str) {
 
 pub enum Play {
     Still(Img),
+    /// the first pictures of a clip that is still being read
+    Growing(std::collections::VecDeque<(Img, f64)>),
     /// packed pictures with the time they end
     Clip(Vec<(Vec<u8>, f64)>),
     /// too long for memory: read as it goes, start over at the end
@@ -467,18 +474,46 @@ pub fn close_loop(f: Vec<(Img, f64)>, ends: &str) -> Vec<(Img, f64)> {
     }
 }
 
-pub fn load(id: &str, ends: &str) -> Result<Play, String> {
-    let p = path(id).ok_or("this picture is no longer there")?;
+/// What comes from opening a picture, piece by piece.
+pub enum Part {
+    /// one picture of a clip that is still being read, and the time it ends
+    Soon(Img, f64),
+    All(Play),
+}
+
+/// How many pictures may lie ready before the clip is whole.
+const AHEAD: usize = 90;
+
+/// Opens what the cooler shall show. A clip is worth seeing long before all of it is read and packed: its first
+/// pictures go out at once, the rest follows while they play, and the whole clip takes over in the end.
+fn load(p: &Path, ends: &str, tx: &SyncSender<Result<Part, String>>) -> Result<(), String> {
     if p.extension().is_some_and(|e| e == "png") {
-        return media::load_still(&p).map(Play::Still);
+        let _ = tx.send(Ok(Part::All(media::load_still(p).map(Play::Still)?)));
+        return Ok(());
     }
-    let mut r = Reader::open(&p).map_err(|e| e.message())?;
+    let mut r = Reader::open(p).map_err(|e| e.message())?;
     if r.length > 75.0 {
-        return Ok(Play::Stream(Box::new(r)));
+        let _ = tx.send(Ok(Part::All(Play::Stream(Box::new(r)))));
+        return Ok(());
     }
+    let (mut sent, mut at) = (0, 0.0);
+    // Hands on what fits. False: nobody wants it any more, something else was picked.
+    let mut feed = |f: &[(Img, f64)]| {
+        while let Some((i, stay)) = f.get(sent) {
+            match tx.try_send(Ok(Part::Soon(i.clone(), at + stay))) {
+                Ok(()) => (sent, at) = (sent + 1, at + stay),
+                Err(TrySendError::Full(_)) => break,
+                Err(TrySendError::Disconnected(_)) => return false,
+            }
+        }
+        true
+    };
     let mut f = vec![];
     while let Some(x) = r.next().map_err(|e| e.message())? {
         f.push((x.img, x.stay));
+        if !feed(&f) {
+            return Ok(());
+        }
         if f.len() > 4600 {
             break;
         }
@@ -486,16 +521,26 @@ pub fn load(id: &str, ends: &str) -> Result<Play, String> {
     if f.is_empty() {
         return Err("this video has no pictures in it".into());
     }
-    let mut at = 0.0;
-    Ok(Play::Clip(
-        close_loop(f, ends)
-            .into_iter()
-            .map(|(i, stay)| {
-                at += stay;
-                (media::jpeg(&i, 93), at)
-            })
-            .collect(),
-    ))
+    let f = close_loop(f, ends);
+    // Packing is most of the work, so a few hands share it.
+    let hands = std::thread::available_parallelism().map_or(2, |n| n.get() / 3).clamp(1, 6);
+    let mut packed: Vec<Vec<u8>> = vec![];
+    let wanted = std::thread::scope(|s| {
+        let jobs: Vec<_> = f.chunks(f.len().div_ceil(hands)).map(|c| s.spawn(move || c.iter().map(|(i, _)| media::jpeg(i, 93)).collect::<Vec<_>>())).collect();
+        let mut wanted = true;
+        while jobs.iter().any(|j| !j.is_finished()) {
+            wanted &= feed(&f);
+            std::thread::sleep(Duration::from_millis(2));
+        }
+        packed = jobs.into_iter().flat_map(|j| j.join().unwrap_or_default()).collect();
+        wanted
+    });
+    if wanted && packed.len() == f.len() {
+        let mut at = 0.0;
+        let clip = packed.into_iter().zip(&f).map(|(p, (_, stay))| { at += stay; (p, at) }).collect();
+        let _ = tx.send(Ok(Part::All(Play::Clip(clip))));
+    }
+    Ok(())
 }
 
 /// Cuts, turns and colors the picture to the screen's size.
@@ -644,11 +689,15 @@ pub fn run(sh: Arc<Shared>) {
     let mut cfg = FrostCfg::default();
     let mut rev = u64::MAX;
     let mut have = (String::new(), String::new());
-    let mut waiting: Option<Receiver<Result<Play, String>>> = None;
+    let mut waiting: Option<Receiver<Result<Part, String>>> = None;
+    // something was changed, but what it belongs to is still on its way
+    let mut owed = false;
     let mut play = Play::Still(Img::default());
     let mut img = Img::default();
     let (mut at, mut shown) = (0.0f64, usize::MAX);
     let mut stream_next: Option<crate::video::Frame> = None;
+    // the clip that is being read has shown its first picture; and when it was asked for
+    let (mut begun, mut asked) = (false, Instant::now());
     let mut painter = Painter::default();
     let mut smooth: HashMap<String, f32> = HashMap::new();
     let (mut frame_id, mut frame_png): (String, Option<image::RgbaImage>) = (String::new(), None);
@@ -739,36 +788,73 @@ pub fn run(sh: Arc<Shared>) {
         }
         if want != have {
             have = want.clone();
-            let (tx, rx) = channel();
+            begun = false;
+            let (tx, rx) = sync_channel(AHEAD);
             std::thread::spawn(move || {
-                let _ = tx.send(load(&want.0, &want.1));
-            });
-            waiting = Some(rx);
-        }
-        if let Some(Ok(p)) = waiting.as_ref().map(|w| w.try_recv()) {
-            waiting = None;
-            match p {
-                Ok(p) => {
-                    play = p;
-                    (at, shown) = (0.0, usize::MAX);
-                    stream_next = None;
-                    *sh.frost_note.lock().unwrap() = None;
+                let done = path(&want.0).ok_or_else(|| "this picture is no longer there".to_string()).and_then(|p| load(&p, &want.1, &tx));
+                if let Err(e) = done {
+                    let _ = tx.send(Err(e));
                 }
-                Err(e) => *sh.frost_note.lock().unwrap() = Some(e),
-            }
+            });
+            (waiting, asked) = (Some(rx), Instant::now());
         }
         let dt = last.elapsed().as_secs_f64().min(0.5);
         last = Instant::now();
         at += dt * look.speed as f64;
+        loop {
+            let Some(w) = &waiting else { break };
+            if matches!(&play, Play::Growing(q) if q.len() >= AHEAD) {
+                break;
+            }
+            match w.try_recv() {
+                Ok(Ok(Part::Soon(i, end))) => {
+                    if let (Play::Growing(q), true) = (&mut play, begun) {
+                        q.push_back((i, end));
+                    } else {
+                        play = Play::Growing([(i, end)].into());
+                        (at, shown, stream_next, begun) = (0.0, usize::MAX, None, true);
+                        *sh.frost_note.lock().unwrap() = None;
+                    }
+                }
+                Ok(Ok(Part::All(p))) => {
+                    play = p;
+                    // The whole clip goes on where its first pictures are.
+                    if !begun {
+                        at = 0.0;
+                    }
+                    (shown, stream_next, waiting) = (usize::MAX, None, None);
+                    *sh.frost_note.lock().unwrap() = None;
+                }
+                Ok(Err(e)) => {
+                    *sh.frost_note.lock().unwrap() = Some(e);
+                    waiting = None;
+                }
+                Err(TryRecvError::Empty) => break,
+                Err(TryRecvError::Disconnected) => waiting = None,
+            }
+        }
         let mut next = 0.05f64; // when something changes again
         let mut new = false;
         match &mut play {
             Play::Still(i) => {
                 if shown != 0 {
-                    img = i.clone();
                     shown = 0;
+                    // Empty: what comes is drawn from live values in a moment. Until then the old picture stays, not black.
+                    if i.w > 0 {
+                        img = i.clone();
+                        new = true;
+                    }
+                }
+            }
+            Play::Growing(q) => {
+                let gone = q.iter().take(q.len() - 1).take_while(|x| x.1 <= at).count();
+                q.drain(..gone);
+                if gone > 0 || shown == usize::MAX {
+                    shown = 0;
+                    img = q[0].0.clone();
                     new = true;
                 }
+                next = ((q[0].1 - at) / look.speed.max(0.1) as f64).clamp(0.002, 0.02);
             }
             Play::Clip(f) => {
                 let len = f.last().map(|l| l.1).unwrap_or(0.0).max(0.01);
@@ -853,7 +939,14 @@ pub fn run(sh: Arc<Shared>) {
         }
 
         // ---- out with it. Without news the screen would soon show its logo again.
-        if new || fresh || sent.elapsed() > Duration::from_millis(300) {
+        // What was picked a moment ago is about to arrive: no picture of the old one with the settings of the new one.
+        owed |= fresh;
+        let soon = waiting.is_some() && !begun && asked.elapsed() < Duration::from_millis(150);
+        if soon {
+            next = 0.002;
+        }
+        if !soon && (new || owed) || sent.elapsed() > Duration::from_millis(300) {
+            owed = false;
             let in_color = dye.then(|| dyed(&img, &colors));
             compose(in_color.as_ref().unwrap_or(&img), &look, &cfg, cfg.overlay.on.then_some(&painter.layer[..]), &mut px);
             if wash != 0 {
@@ -893,13 +986,146 @@ pub fn run(sh: Arc<Shared>) {
             }
         }
         let used = last.elapsed().as_secs_f64();
-        std::thread::sleep(Duration::from_secs_f64((next - used).clamp(0.002, if moves { 0.03 } else { 0.05 })));
+        // Awake at once when something is switched, so the cooler changes together with the lights.
+        let until = Instant::now() + Duration::from_secs_f64((next - used).clamp(0.002, if moves { 0.03 } else { 0.05 }));
+        while let Some(left) = until.checked_duration_since(Instant::now()).filter(|l| !l.is_zero() && sh.rev.load(Relaxed) == rev) {
+            std::thread::sleep(left.min(Duration::from_millis(4)));
+        }
     }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// All there is, as the cooler has it in the end.
+    fn whole(id: &str, ends: &str) -> Result<Play, String> {
+        let (tx, rx) = sync_channel(AHEAD);
+        let (p, ends) = (path(id).ok_or("gone")?, ends.to_string());
+        let h = std::thread::spawn(move || load(&p, &ends, &tx));
+        let mut all = Err("nothing came".into());
+        for x in rx {
+            if let Part::All(p) = x? {
+                all = Ok(p);
+            }
+        }
+        h.join().unwrap()?;
+        all
+    }
+
+    /// The first pictures come right away, in order, and go over into the whole clip without a jump in time.
+    #[test]
+    fn a_clip_starts_before_it_is_whole() {
+        let p = Path::new("app/media/ivy/aurora.mp4");
+        if !p.is_file() {
+            return;
+        }
+        let (tx, rx) = sync_channel(AHEAD);
+        let h = std::thread::spawn(move || load(p, "", &tx));
+        let (mut soon, mut clip) = (vec![], None);
+        for x in rx {
+            match x.unwrap() {
+                Part::Soon(i, end) => soon.push((i, end)),
+                Part::All(Play::Clip(c)) => clip = Some(c),
+                _ => panic!("a clip"),
+            }
+        }
+        h.join().unwrap().unwrap();
+        let clip = clip.unwrap();
+        assert!(soon.len() > 20 && clip.len() >= soon.len());
+        for (i, (img, end)) in soon.iter().enumerate() {
+            assert!((end - clip[i].1).abs() < 1e-6 && (img.w, img.h) == (SIDE, SIDE), "{i}");
+        }
+        let same = media::unjpeg(&clip[10].0).unwrap();
+        let off = same.px.iter().zip(&soon[10].0.px).map(|(a, b)| a.abs_diff(*b) as u64).sum::<u64>() as f64 / same.px.len() as f64;
+        assert!(off < 6.0, "{off}");
+        // Something else is picked meanwhile: the reading ends by itself.
+        let (tx, rx) = sync_channel(AHEAD);
+        let h = std::thread::spawn(move || load(p, "", &tx));
+        assert!(rx.recv().is_ok());
+        drop(rx);
+        let t = Instant::now();
+        h.join().unwrap().unwrap();
+        assert!(t.elapsed() < Duration::from_secs(2));
+    }
+
+    /// Not a check: from picking something until its first picture is ready for the cooler. The cooler itself is left alone.
+    #[test]
+    #[ignore]
+    fn how_fast_it_switches() {
+        let sh = Arc::new(Shared::default());
+        // As if TRCC held the cooler: then only the picture in the window is made.
+        sh.trcc.store(true, Relaxed);
+        sh.frost_view.store(true, Relaxed);
+        sh.window_open.store(true, Relaxed);
+        *sh.frost_screen.lock().unwrap() = vec![C(0.2, 0.9, 0.3); GRID * GRID];
+        let s = sh.clone();
+        let h = std::thread::spawn(move || run(s));
+        let hue = |sh: &Shared| media::unjpeg(&sh.frost_preview.lock().unwrap()).map(|i| i.px.iter().step_by(97).map(|v| *v as i64).collect::<Vec<_>>());
+        let mut took = vec![];
+        for round in 0..3 {
+            for id in ["ivy:fire", "ivy:aurora", "ivy:galaxy", SCREEN_ITEM, "ivy:claude-spark", "ivy:snow", "ivy:code", SCREEN_ITEM, "ivy:lava"] {
+                std::thread::sleep(Duration::from_millis(900 + round * 37));
+                let was = hue(&sh);
+                let t = Instant::now();
+                sh.change(|c| {
+                    c.frost.on = true;
+                    c.frost.item = id.into();
+                });
+                let (mut at, mut black) = (None, false);
+                while at.is_none() && t.elapsed() < Duration::from_secs(4) {
+                    if let (Some(a), Some(b)) = (hue(&sh), &was) {
+                        black |= a.iter().all(|v| *v < 8);
+                        // Another picture, not the next one of the same clip.
+                        let off = a.iter().zip(b).map(|(x, y)| (x - y).abs()).sum::<i64>() / a.len() as i64;
+                        if off > 14 && !black {
+                            at = Some(t.elapsed().as_millis());
+                        }
+                        if black && a.iter().any(|v| *v > 30) {
+                            at = Some(t.elapsed().as_millis());
+                        }
+                    }
+                    std::thread::sleep(Duration::from_millis(1));
+                }
+                if round > 0 || was.is_some() {
+                    println!("{id:<18} {at:?} ms{}", if black { ", black in between" } else { "" });
+                    took.extend(at);
+                }
+            }
+        }
+        sh.quit.store(true, Relaxed);
+        h.join().unwrap();
+        took.sort();
+        println!("median {} ms, most {} ms of {}", took[took.len() / 2], took[took.len() - 1], took.len());
+    }
+
+    /// Not a check: how long clips take until the first picture is there, and until all are. Names of the user's files are not said.
+    #[test]
+    #[ignore]
+    fn how_long_they_take() {
+        let mut all: Vec<PathBuf> = ["app/media/ivy", "app/data/frost"].iter().flat_map(|d| std::fs::read_dir(d).into_iter().flatten().flatten()).map(|e| e.path()).filter(|p| p.extension().is_some_and(|e| e == "mp4" || e == "png")).collect();
+        all.sort();
+        for (i, p) in all.iter().enumerate() {
+            let t = Instant::now();
+            if p.extension().is_some_and(|e| e == "png") {
+                let _ = media::load_still(p);
+                println!("still {i:<20} {} ms", t.elapsed().as_millis());
+                continue;
+            }
+            let Ok(mut r) = Reader::open(p) else { continue };
+            let open = t.elapsed().as_millis();
+            let mut f: Vec<(Img, f64)> = r.next().ok().flatten().map(|x| (x.img, x.stay)).into_iter().collect();
+            let first = t.elapsed().as_millis();
+            while let Ok(Some(x)) = r.next() {
+                f.push((x.img, x.stay));
+            }
+            let read = t.elapsed().as_millis();
+            let f = close_loop(f, "");
+            let closed = t.elapsed().as_millis();
+            let b: usize = f.iter().map(|x| media::jpeg(&x.0, 93).len()).sum();
+            println!("{:<26} open {open}, first {first}, read {read}, closed {closed}, packed {} ms; {} pictures of {}, {:.1} s, {:.0} MB", if p.starts_with("app/media") { p.file_stem().unwrap().to_string_lossy().to_string() } else { format!("own {i}") }, t.elapsed().as_millis(), f.len(), f.first().map_or(0, |x| x.0.w), r.length, b as f32 / 1e6);
+        }
+    }
 
     /// The second Load & Heat: the PC lights' color, following the same reading.
     #[test]
@@ -1057,16 +1283,16 @@ mod tests {
         for g in &good {
             assert!(list.iter().any(|e| e.id == *g) && thumb(g).is_some(), "{g}");
         }
-        let Play::Clip(c) = load(&good[0], "auto").unwrap() else { panic!("a clip") };
+        let Play::Clip(c) = whole(&good[0], "auto").unwrap() else { panic!("a clip") };
         let one = media::unjpeg(&c[0].0).unwrap();
         assert_eq!((one.w, one.h), (854, 480));
         assert!((c.last().unwrap().1 - 1.5).abs() < 0.7, "{}", c.last().unwrap().1);
-        assert!(matches!(load(&good[1], "auto").unwrap(), Play::Still(_)));
+        assert!(matches!(whole(&good[1], "auto").unwrap(), Play::Still(_)));
         for g in &good {
             remove(g);
             assert!(path(g).is_none() && thumb(g).is_none());
         }
-        assert!(load(&good[0], "auto").is_err());
+        assert!(whole(&good[0], "auto").is_err());
         assert!(video.exists(), "the original stays");
         // Long videos are not kept in memory, and start over at the end.
         let long = mine_dir().join("long.mp4");
@@ -1075,7 +1301,7 @@ mod tests {
             w.add(&[(i / 2) as u8, 0, 0].repeat(320 * 320), 0.2).unwrap();
         }
         w.finish().unwrap();
-        let Play::Stream(mut r) = load("mine:long", "auto").unwrap() else { panic!("a stream") };
+        let Play::Stream(mut r) = whole("mine:long", "auto").unwrap() else { panic!("a stream") };
         let n = std::iter::from_fn(|| r.next().unwrap()).count();
         r.rewind().unwrap();
         let first = r.next().unwrap().unwrap();

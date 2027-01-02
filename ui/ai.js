@@ -23,24 +23,25 @@ function sendAi() {
 }
 const aiStart = () => flip("Open Claude when I open this page", AIC().start, v => { AIC().start = v; aiDo("start", { v }); });
 /* Claude wears the theme: whenever the place, a color or the glass changed, it gets a new parcel (aiglass.js). */
-let aiPlace = null, aiLook = "", aiLookT = 0;
+let aiPlace = null, aiLook = "", aiLookT = 0, aiLookAt = -1e3;
 function dressClaude() {
   if (!S || !AIC().dress || !aiWired) return; if (view === "ai" && AIS().step === "in") { const r = $("#aiplace").getBoundingClientRect(); if (r.width > 60) aiPlace = [r.left, r.top, r.width, r.height]; }
-  // At most eight times a second, and always once more at the end: so it follows while a slider is pulled.
-  aiLookT ||= setTimeout(() => { aiLookT = 0; if (!S || !aiPlace || !AIC().dress) return; const v = claudeLook(aiPlace), key = JSON.stringify(v); if (key === aiLook) return; aiLook = key; aiDo("look", { v }); }, 120);
+  // As soon as everything about the change is done; while a slider is pulled, about fifteen times a second.
+  aiLookT ||= setTimeout(() => { aiLookT = 0; if (!S || !aiPlace || !AIC().dress) return; const v = claudeLook(aiPlace, AIC().theme), key = JSON.stringify(v); aiLookAt = performance.now(); if (key === aiLook) return; aiLook = key; aiDo("look", { v }); }, Math.max(0, 66 - (performance.now() - aiLookAt)));
 }
 // Said in the bar at the top: Claude would lie over a message at the foot of the window.
 let aiNote = "", aiNoteT = 0; const aiMod = () => !!S.claude_mod;
-const dressing = v => { const had = aiMod(); AIC().dress = v; aiLook = ""; aiDo("dress", { v }); dressClaude(); aiNote = !v ? "Claude has its own look again" : had ? "Claude wears your theme in every chat" : "On. Restart Claude once, and every chat joins in"; clearTimeout(aiNoteT); aiNoteT = setTimeout(() => { aiNote = ""; if (view === "ai") drawAi(); }, 12000); if (view === "ai") drawAi(); else toast(aiNote); };
+const CLAUDES = "clcode", dressing = (v, theme = "") => { const had = aiMod(); Object.assign(AIC(), { dress: v, theme }); aiLook = ""; aiDo("dress", { v, theme }); dressClaude(); aiNote = !v ? "Claude has its own look again" : had ? (theme ? "Claude keeps the theme Claude Code" : "Claude follows your theme") : "On. Restart Claude once, and every chat joins in"; clearTimeout(aiNoteT); aiNoteT = setTimeout(() => { aiNote = ""; if (view === "ai") drawAi(); }, 12000); if (view === "ai") drawAi(); else { toast(aiNote); if (view === "themes") drawThemes(); } };
 // The same switch on the page of the themes.
-const syncSwitch = () => flip("Sync the theme with Claude", !!AIC().dress, dressing, "While the Claude app is in IVY AI, all its Claude Code chats wear this theme and its glass, and follow every change.");
+const aiThemes = () => { const now = !AIC().dress ? "off" : AIC().theme ? "claude" : "mine"; return el("div", { className: "two", role: "tablist", "aria-label": "What Claude wears" }, ...[["claude", "Claude Code", "Always the theme Claude Code, whatever IVY Toolbox wears"], ["mine", "My theme", "The same theme as IVY Toolbox, and it follows every change"], ["off", "Off", "Claude's own gray look"]].map(([k, name, title]) => el("button", { role: "tab", title, "aria-selected": now === k, onclick: () => dressing(k !== "off", k === "claude" ? CLAUDES : "") }, name))); };
+const syncSwitch = () => el("div", {}, el("span", {}, "Theme of Claude in IVY AI"), aiThemes(), el("p", { className: "hint" }, "Claude Code: always that theme. My theme: the same as IVY Toolbox, and it follows every change. For all Claude Code chats while Claude is in IVY AI."));
 function drawAi() {
-  const page = $("#pai"), s = AIS(), step = s.step || "", over = !!s.over, inside = (AIC().inside || over) && step !== "missing", key = JSON.stringify([step, s.need, inside, over, aiMod(), AIC().start, AIC().dress, aiNote]);
+  const page = $("#pai"), s = AIS(), step = s.step || "", over = !!s.over, inside = (AIC().inside || over) && step !== "missing", key = JSON.stringify([step, s.need, inside, over, aiMod(), AIC().start, AIC().dress, AIC().theme, aiNote]);
   page.classList.toggle("inside", inside); page.classList.toggle("target", over); document.body.classList.toggle("aiin", inside);
   if (key !== aiKey || !page.children.length) {
     aiKey = key; const w = aiWords(), need = (s.need || []).map(n => Math.ceil(n / devicePixelRatio));
     const say = over ? ["Let go, and Claude snaps in", "Like a magnet. Carry it out of this window to let it float."] : s.need ? ["Claude needs a little more room", `Make this window bigger: the place for Claude has to be at least ${need[0]} × ${need[1]}. Ctrl + B makes the menu smaller.`] : step === "closed" ? ["Claude is closed", "Your chats are safe. Open it and go on where you were."] : step === "starting" ? ["Opening Claude…", "This takes a few seconds."] : ["", ""];
-    const bar = el("div", { id: "aibar" }, icon("ai"), el("b", {}, "IVY AI"), el("span", { className: "state", role: "status" }, el("i", { className: "dot" + (w && w[0] ? " ok" : "") }), el("span", {}, aiNote || (w ? w[1] : ""))), Object.assign(flip("Sync theme", !!AIC().dress, dressing), { title: "Claude wears the theme and the glass of IVY Toolbox while it is in here, in every Claude Code chat" }), button("Pull it out", () => aiDo("out")));
+    const bar = el("div", { id: "aibar" }, icon("ai"), el("b", {}, "IVY AI"), el("span", { className: "state", role: "status" }, el("i", { className: "dot" + (w && w[0] ? " ok" : "") }), el("span", {}, aiNote || (w ? w[1] : ""))), aiThemes(), button("Pull it out", () => aiDo("out")));
     bar.lastChild.style.display = step === "closed" || step === "starting" ? "none" : ""; bar.lastChild.title = "Claude gets its own window back, where it was before. Or drag it out at its top, and drop it on this window to bring it back.";
     const place = $("#aiplace") || el("div", { id: "aiplace" });
     place.replaceChildren(...(say[0] ? [icon("ai"), el("h2", {}, say[0]), el("p", {}, say[1]), ...(step === "closed" ? [button("Open Claude", () => aiDo("open"), "btn main"), aiStart()] : [])] : []));

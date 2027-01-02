@@ -446,20 +446,23 @@ programs offer one (code.claude.com/docs/en/legal-and-compliance).
 - `IVY_EDGE=<empty folder> cargo test --lib -- --ignored --nocapture lies_in_ours` plays everything with a window of Edge, which is built like Claude's.
   `the_real_one` does it with the real Claude for about three seconds. Tell the user before: it moves their window.
 
-**Claude in the theme ("Sync theme").** Claude Code lets add-ons ("mods") set a session's theme: colors, a scene behind the whole window, and how its panels frost it.
+**Claude in the theme ("Claude Code", "My theme" or "Off": `ai.dress`, `ai.theme`).** Claude Code lets add-ons ("mods") set a session's theme: colors, a scene behind the whole window, and how its panels frost it.
 That is the official way; the app itself is never changed and nothing is put into it from outside.
 
 - `assets/claude-mod` is the add-on. `src/wear.rs` lays it into `~/.claude/skills/ivy-look` when the switch is turned on for the first time (with `where.json`, which says where our files are).
   Turned off it stays, because a session only takes on an add-on when it starts; `remove` deletes it. New sessions load it by themselves, open ones after a restart. It themes Code sessions; other pages of the app are not reached.
-- Two files in `data/claude` (never uploaded): `look.json`, written when something about the look changed, and `now.json` with `inside`, `rev` and `beat`. The add-on reads the small one every
-  0.3 s. The page sends a new parcel at most 120 ms after a change, also while a slider is pulled (measured over all 59 themes: 76 ms in the middle, 92 ms at most, none missed). `beat` is renewed every 10 s while Claude is docked; older than 35 s means we crashed, and Claude gets its own look back.
+- Two files in `data/claude` (never uploaded): `look.json`, all that Claude gets, and `now.json` with `inside`, `rev`, `beat` and `port`. A chat that opens reads them, once. After that it waits on a line:
+  `GET http://127.0.0.1:<port>/wait/<what it knows>` (`wear::serve`, this PC only, other host names get 404) is answered the moment something changes, or after 25 s. Measured with a real chat engine: 2 to 3 ms from the change
+  until it is put on, and nothing to do in between. Looking at the file every 30 to 60 ms instead cost 3 to 5 % of a core for every chat. Without the line the files count; a `beat` older than 35 s means we crashed.
+- The palette is worked out in the page (`claudePalette`, `ui/make-colors.js`), not in the chat, and kept. A chat opens about 0.2 s after its engine was started; before that the app draws its own gray, which is not ours to change.
+- To measure: `plays_the_line` in `wear.rs` plays IVY Toolbox, and a `claude -p --input-format stream-json` with a copy of the add-on that logs the time. Read its output, or it stops when the pipe is full.
 - `ui/aiglass.js` makes the parcel. `Pen` has the commands of a canvas, but writes down an SVG: the same `paintScene` paints for both. Claude takes 131,072 characters at most (and writes it
   out longer), so tiny things (stars, rain, windows of a city, streaks) become long lines of points, glows become wide faint lines, letters stay letters, and are thinned out until it is below 88,000. Compared with the canvas for all themes: at most 5 of 255 apart on average.
 - The scene is cut to the place Claude has in the window, so the landscape goes on behind it without a seam. Three stripes at its foot hold the colors of the lights; the water reads them there and never
   shows them (a mod may send a shader eight numbers only).
 - `hooks/water.ts` is `LOOK` and `WAVES` of `ui/glass.js` in the shader language of Claude Code. Change both together.
 - Our glass is darkened (`dim`) and colored (`a`); Claude's can only be tinted, so `claudeLook` works out one tint with the same result.
-- `hooks/make-colors.js` and `.d.ts` come from Claude Code's skill `plugin-authoring` and stay as they are; copy them anew when Claude changed its design. It lists what is wrong with a theme; "Desktop won't paint
+- `ui/make-colors.js` comes from Claude Code's skill `plugin-authoring` and stays as it is; copy it anew when Claude changed its design. It lists what is wrong with a theme; "Desktop won't paint
   this theme" must never appear (checked for all 59 themes, day and night). A new thing in `THINGS` that uses another command of the canvas needs that command in `Pen`.
 - Checks: `claude plugin validate assets/claude-mod` and `claude plugin test assets/claude-mod`.
 
@@ -467,6 +470,9 @@ That is the official way; the app itself is never changed and nothing is put int
 
 - `src/cooler.rs` talks to the screen, `src/frost.rs` plays and holds the library, `src/overlay.rs` draws the numbers,
   `src/media.rs` and `src/video.rs` turn any picture, GIF or video into a PNG or a looping MP4 (with Windows' own codecs).
+- Switching: `frost::load` hands on the first pictures of a clip at once (`Play::Growing`), packs the rest with a few threads, and the whole clip takes over where the first pictures are. The loop wakes up
+  within 4 ms of a change, and the old picture stays until the new one is there, never black. Measured from the change until the picture is ready for the cooler (`how_fast_it_switches`): 18 ms in the middle, 28 at most; before, reading and
+  packing took 140 to 430 ms for our loops and over a second for a clip of a minute. Sending one picture takes about 12 ms more; what the screen itself adds is not known.
 - `src/loops.rs` draws our own animations. Add one there (everything must move in whole turns per loop, a test checks
   the seam), then `cargo run --release --bin mkloops -- write app/media/ivy <id>`.
 - `trccframes` brought over TRCC's 120 frames, `clips` checks a folder of videos for visible jumps.

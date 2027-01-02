@@ -144,12 +144,17 @@ function reshape() { for (const b of bends.values()) b.f.remove(); bends.clear()
    and by day it is milky, just as much as the brightest and darkest places behind it ask for; only where that is
    not enough does it get more color of its own. */
 let behind = null;
+// How much color of its own the glass needs, and how much the light behind it is turned down, for writing in the colors of `p` over `back`.
+function glassFit(p, day, back) {
+  const soft = mix(p.soft, p.text, .5); let least = .9, dim = 0; const fits = () => { let bad = 0; for (const b of back) { const c = over(p.panel, dimmed(b, dim, day), least); if (contrast(p.text, c) < 6 || contrast(soft, c) < 4.6) bad++; } return bad <= back.length * .015; };
+  if (back) for (least = .1; least < .9; least += .04) { for (dim = 0; dim < .72 && !fits(); dim += .06); if (fits()) break; }
+  return { least, dim };
+}
 const dimmed = (v, d, day) => { if (!day) return v.map(x => x * (1 - d)); const c = 1 - .62 * d, b = 1 / (.5 + .5 * c); return v.map(x => Math.min(255, ((x - 127.5) * c + 127.5) * b)); };
 const over = (c, back, a) => { const v = rgbOf(c); return hexOf([0, 1, 2].map(i => v[i] * a + back[i] * (1 - a))); }, thin = (c, a) => `rgba(${rgbOf(c).join()},${a.toFixed(3)})`;
 function glassColors(theme, day, to = document.documentElement) {
   const p = palette(theme, day), q = palette(theme, false), put = (k, v) => to.style.setProperty("--" + k, v), soft = mix(p.soft, p.text, .5), faint = mix(p.faint, p.text, .3);
-  let least = .9, dim = 0; const fits = () => { let bad = 0; for (const b of behind) { const c = over(p.panel, dimmed(b, dim, day), least); if (contrast(p.text, c) < 6 || contrast(soft, c) < 4.6) bad++; } return bad <= behind.length * .015; };
-  if (behind) for (least = .1; least < .9; least += .04) { for (dim = 0; dim < .72 && !fits(); dim += .06); if (fits()) break; }
+  const { least, dim } = glassFit(p, day, behind);
   const a = least + (.94 - least) * (1 - glaze.clear / 100) ** 1.15, dark = Math.max(day ? .9 : .66, 1 - glaze.clear / 100 * .4);
   put("panel", thin(p.panel, a)); put("solid", p.panel); put("raise", thin(p.text, day ? .075 : .1)); put("field", thin(day ? "#ffffff" : p.bg1, day ? .4 : .34)); put("line", thin(p.text, .15)); put("line2", thin(p.text, .36)); put("soft", soft); put("faint", faint);
   // The menu is glass like everything else, so it is written in the colors of the page.
@@ -157,7 +162,7 @@ function glassColors(theme, day, to = document.documentElement) {
   const room = mix(q.bg1, "#050507", .55); put("room", thin(room, dark)); put("room2", thin(mix(room, q.bg2, .4), dark)); put("r-panel", thin(q.panel, .5)); put("r-raise", thin(q.text, .1)); put("r-field", thin(q.bg1, .5)); put("r-line", thin(q.text, .16)); put("r-line2", thin(q.text, .36));
   const light9 = 1 - .62 * dim; put("dim", day ? `contrast(${light9.toFixed(3)}) brightness(${(1 / (.5 + .5 * light9)).toFixed(3)})` : `brightness(${(1 - dim).toFixed(3)})`);
   put("clear", glaze.clear / 100); put("thick", glaze.thick / 100); put("frost", (glaze.frost / 100) ** 1.5 * 34 + .4 + "px"); put("shine", (day ? .75 : .42) * (.35 + glaze.thick / 100 * .9)); put("glow", day ? "255,255,255" : rgbOf(mix(p.first, "#ffffff", .62)).join());
-  if (to === document.documentElement) glaze.now = { a, dim }; // for Claude, see aiglass.js
+  if (to === document.documentElement) glaze.now = { least, dim }; // for Claude, see aiglass.js
   // The title bar goes on with what lies right below it.
   if (behind) { const top = behind.slice(0, 60), v = [0, 1, 2].map(i => top.reduce((s, c) => s + c[i], 0) / 60); UI.bar = hexOf(v); UI.back = UI.bar; }
 }

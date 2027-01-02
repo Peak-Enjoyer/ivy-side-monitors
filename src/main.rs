@@ -1427,7 +1427,8 @@ impl App {
                 "dress" => {
                     let v = m["v"].as_bool().unwrap_or(false);
                     let done = wear::switch(v).is_ok();
-                    sh.aside(|c| c.ai.dress = v && done);
+                    let theme: String = text("theme").chars().filter(|c| c.is_ascii_alphanumeric()).take(24).collect();
+                    sh.aside(|c| (c.ai.dress, c.ai.theme) = (v && done, theme));
                     self.js("claude", &self.claude_state());
                 }
                 "undress" => {

@@ -119,10 +119,26 @@ function claudeColors(theme, day) {
 /* The parcel. `place`: where Claude lies, in the measures of this page. The glass is the same as here: its color, how clear it
    is and how much it frosts. Here the light behind it is turned down as well (`dim`), Claude's glass can only be tinted, so
    both go into one tint. */
-function claudeLook(place) {
-  const theme = THEME(UI.theme), day = !!UI.day, look = { label: theme.name.slice(0, 60), day, ...claudeColors(theme, day) }; if (!glaze.on) return look;
-  const W = innerWidth, H = innerHeight, p = palette(theme, day), { a, dim } = glaze.now || { a: .6, dim: 0 }, k = 1 - .62 * dim, b = 1 / (.5 + .5 * k), through = day ? k * b : 1 - dim, lift = day ? 127.5 * (1 - k) * b : 0, solid = 1 - through * (1 - a), n = v => Math.round(v * 1e4) / 1e4;
-  look.glass = { tint: hexOf(rgbOf(p.panel).map(v => (v * a + lift * (1 - a)) / solid)), opacity: n(clampTo(solid, 0, 1)), blur: n(clampTo(((glaze.frost / 100) ** 1.5 * 34 + .4) * (UI.zoom || 1), 0, 64)) };
+const madeColors = new Map(), backs = new Map();
+// A whole palette for Claude. It is worked out here once for each theme, so no chat has to do that when it opens.
+function claudePalette(theme, day) {
+  const key = theme.n + theme.d + day; let made = madeColors.get(key); if (made) return made;
+  const c = claudeColors(theme, day), mode = day ? "light" : "dark", { theme: colors } = claudeMaker({ label: theme.name.slice(0, 60), only: mode, roles: c.roles, [mode]: { gray: { anchors: c.anchors } } });
+  made = { colors, overrideColorScheme: mode, style: { UserMessage: { backgroundColor: c.bubble.back, color: c.bubble.text, radius: 18, borderColor: c.bubble.line, borderWidth: 1 } } }; if (madeColors.size > 140) madeColors.clear(); madeColors.set(key, made); return made;
+}
+// What the glass needs over the landscape of a theme that is not the one of this window.
+function fitFor(theme, day, W, H, art) {
+  const key = JSON.stringify([theme.n, theme.d, day, Math.round(W / 40), Math.round(H / 40), art]); let fit = backs.get(key); if (fit) return fit;
+  const c = document.createElement("canvas"); c.width = 60; c.height = 40; const g = c.getContext("2d", { willReadFrequently: true }), p = palette(theme, day), [a, b] = [p.bg1, p.bg2].map(rgbOf), v = art ? 1 - (day ? .42 : .36) : 0, back = [];
+  // Painted whole and then made small, as the water does it: so both find the same.
+  if (art) { const big = document.createElement("canvas"); big.width = W; big.height = H; paintScene(big.getContext("2d"), W, H, theme, day); g.imageSmoothingQuality = "high"; g.drawImage(big, 0, 0, 60, 40); } const px = g.getImageData(0, 0, 60, 40).data;
+  for (let i = 0; i < 2400; i++) { const k = (i / 60 | 0) / 39 * .75 + i % 60 / 59 * .25; back.push([0, 1, 2].map(j => (a[j] + (b[j] - a[j]) * k) * (1 - v) + px[i * 4 + j] * v)); }
+  fit = glassFit(p, day, back); if (backs.size > 60) backs.clear(); backs.set(key, fit); return fit;
+}
+function claudeLook(place, wanted) {
+  const theme = THEME(wanted || UI.theme), own = theme.id !== UI.theme, day = !!UI.day, look = { args: { ...claudePalette(theme, day) } }; if (!glaze.on) return look;
+  const W = innerWidth, H = innerHeight, p = palette(theme, day), { least, dim } = own ? fitFor(theme, day, W, H, !more().noart) : glaze.now || { least: .6, dim: 0 }, a = least + (.94 - least) * (1 - glaze.clear / 100) ** 1.15, k = 1 - .62 * dim, b = 1 / (.5 + .5 * k), through = day ? k * b : 1 - dim, lift = day ? 127.5 * (1 - k) * b : 0, solid = 1 - through * (1 - a), n = v => Math.round(v * 1e4) / 1e4;
+  look.args.backdrop = { scene: "ivy-water", glass: { tint: hexOf(rgbOf(p.panel).map(v => (v * a + lift * (1 - a)) / solid)), opacity: n(clampTo(solid, 0, 1)), blur: n(clampTo(((glaze.frost / 100) ** 1.5 * 34 + .4) * (UI.zoom || 1), 0, 64)) } };
   look.water = { x: n(place[0] / W), y: n(place[1] / H), w: n(place[2] / W), h: n(place[3] / H), ratio: n(W / H), flow: n(more().still ? 0 : glaze.flow / 60), day: day ? 1 : 0 };
   look.svg = claudeScene(W, H, place, theme, day, !more().noart); return look;
 }

@@ -33,11 +33,13 @@ pub struct AiCfg {
     pub start: bool,
     /// it wears our theme and glass meanwhile, see wear.rs
     pub dress: bool,
+    /// always this theme, whatever ours is; empty = the same as ours
+    pub theme: String,
 }
 
 impl Default for AiCfg {
     fn default() -> Self {
-        AiCfg { inside: false, start: true, dress: false }
+        AiCfg { inside: false, start: true, dress: false, theme: String::new() }
     }
 }
 
@@ -928,7 +930,7 @@ mod tests {
     #[test]
     fn old_settings_know_nothing_of_it() {
         let c: crate::config::Config = serde_json::from_str("{}").unwrap();
-        assert_eq!(c.ai, AiCfg { inside: false, start: true, dress: false });
+        assert_eq!(c.ai, AiCfg { inside: false, start: true, dress: false, theme: String::new() });
     }
 
     /// The rehearsal measures places at once, so nothing flies there but where that is the point.
@@ -1041,6 +1043,53 @@ mod tests {
             assert_eq!(now, pid);
             println!("back where it was, the same program");
         }
+    }
+
+    /// How long a hidden window goes on showing its old picture when it comes back. With Edge, as above.
+    #[test]
+    #[ignore]
+    fn how_old_is_its_picture() {
+        use windows::Win32::Graphics::Gdi::*;
+        let dir = std::env::var("IVY_EDGE").expect("IVY_EDGE");
+        let page = "data:text/html,<body style='background:rgb(255,0,0)'><script>let n=0;document.onvisibilitychange=()=>{if(document.hidden){n++;document.body.style.background=n%252?'rgb(0,0,255)':'rgb(255,0,0)'}}</script>";
+        let mut edge = std::process::Command::new(r"C:\Program Files (x86)\Microsoft\Edge\Application\msedge.exe").args([&format!("--user-data-dir={dir}"), "--no-first-run", "--no-default-browser-check", "--disable-extensions", "--window-position=900,200", "--window-size=900,700", &format!("--app={page}")]).spawn().unwrap();
+        STAND_IN.store(edge.id(), Relaxed);
+        unsafe {
+            let start = Instant::now();
+            while find().is_none() && start.elapsed() < Duration::from_secs(12) {
+                pump(50);
+            }
+            if let Some(g) = find() {
+                pump(1500);
+                let r = frame_of(g);
+                let dc = GetDC(None);
+                let seen = || GetPixel(dc, (r.left + r.right) / 2, (r.top + r.bottom) / 2).0;
+                let _ = SetWindowPos(g, Some(HWND_TOPMOST), 0, 0, 0, 0, STAY);
+                pump(300);
+                for round in 0..8 {
+                    let old = seen();
+                    let _ = ShowWindow(g, SW_HIDE);
+                    pump(1200);
+                    let t = Instant::now();
+                    let _ = ShowWindow(g, SW_SHOWNOACTIVATE);
+                    let (mut first, mut fresh) = (None, None);
+                    while t.elapsed() < Duration::from_millis(1500) && fresh.is_none() {
+                        let now = seen();
+                        if now == old && first.is_none() {
+                            first = Some(t.elapsed().as_millis());
+                        }
+                        if now != old && (now == 0xff0000 || now == 0x0000ff) {
+                            fresh = Some(t.elapsed().as_millis());
+                        }
+                        pump(2);
+                    }
+                    println!("round {round}: old picture at {first:?} ms, new picture at {fresh:?} ms");
+                }
+                ReleaseDC(None, dc);
+            }
+        }
+        let _ = std::process::Command::new("taskkill").args(["/T", "/F", "/PID", &edge.id().to_string()]).output();
+        let _ = edge.wait();
     }
 
     unsafe fn rehearse() {
